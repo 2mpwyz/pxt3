@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getLifeJourneyEpisodes,
   getLifeJourneyAdminEpisodes,
+  updateLifeJourneyEpisode,
 } from "./lifeJourneyPodcast";
 
 const guestA = "f4a136aa-98b5-4ab3-85ef-1dc18a2f0510";
@@ -10,8 +11,8 @@ const episodeB = "e1d8849e-faaa-4d43-b09b-a2ddbc059765";
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 const invoke = async (
-  handler: typeof getLifeJourneyEpisodes | typeof getLifeJourneyAdminEpisodes,
-  options: { headers?: Record<string, string>; params?: Record<string, string> } = {},
+  handler: typeof getLifeJourneyEpisodes | typeof getLifeJourneyAdminEpisodes | typeof updateLifeJourneyEpisode,
+  options: { headers?: Record<string, string>; params?: Record<string, string>; body?: unknown } = {},
 ) => {
   const result = { statusCode: 200, body: null as unknown, headers: new Map<string, string>() };
   const response = {
@@ -19,7 +20,7 @@ const invoke = async (
     status(code: number) { result.statusCode = code; return this; },
     json(value: unknown) { result.body = value; return this; },
   };
-  await handler({ headers: options.headers ?? {}, params: options.params ?? {} } as unknown as Parameters<typeof handler>[0], response as unknown as Parameters<typeof handler>[1], (() => undefined) as Parameters<typeof handler>[2]);
+  await handler({ headers: options.headers ?? {}, params: options.params ?? {}, body: options.body ?? {} } as unknown as Parameters<typeof handler>[0], response as unknown as Parameters<typeof handler>[1], (() => undefined) as Parameters<typeof handler>[2]);
   return result;
 };
 
@@ -59,6 +60,33 @@ describe("Life Journey podcast access", () => {
     expect(result.headers.get("Cache-Control")).toBe("private, no-store");
     expect(result.body).toMatchObject({ episodes: [{ id: episodeA, title: "A private story" }] });
     expect(JSON.stringify(result.body)).not.toContain(episodeB);
+  });
+
+  it("blocks publishing a video until Mux processing is ready", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/auth/v1/user")) return jsonResponse({ id: guestA });
+      if (url.pathname.endsWith("/platform_admins")) return jsonResponse([{ user_id: guestA }]);
+      if (url.pathname.endsWith("/life_journey_episodes")) {
+        if (init?.method === "PATCH") throw new Error("An unprocessed video must not be published");
+        return jsonResponse([{ rights_attested_at: "2026-01-01T00:00:00.000Z", media_type: "video", media_attachment_id: "a61f28e0-41a2-4dc2-9d2f-192309a5c376" }]);
+      }
+      if (url.pathname.endsWith("/attachments")) {
+        return jsonResponse([{ filename: "life-journey-podcast/ef987e68-bdb2-4efb-9e34-8e27867b0dd7.mp4", file_type: "video", is_public: false }]);
+      }
+      if (url.pathname.endsWith("/video_uploads")) return jsonResponse([{ status: "processing", asset_id: null }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await invoke(updateLifeJourneyEpisode, {
+      headers: { authorization: "Bearer admin-token" },
+      params: { episodeId: episodeA },
+      body: { status: "published" },
+    });
+
+    expect(result.statusCode).toBe(409);
+    expect(result.body).toMatchObject({ error: "Wait for Mux processing to finish before publishing" });
   });
 
   it("does not allow a non-admin to read the studio guest directory", async () => {

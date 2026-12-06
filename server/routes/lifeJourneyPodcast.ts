@@ -147,7 +147,29 @@ export const getLifeJourneyAdminEpisodes: RequestHandler = async (request, respo
     const privatePlayback = await serviceRequest<Array<{ episode_id: string }>>("life_journey_episode_playback", {
       select: "episode_id",
     });
-    response.json({ episodes, assignments, privatePlaybackEpisodeIds: privatePlayback.map(({ episode_id }) => episode_id) });
+    const mediaAttachmentIds = [...new Set(episodes.map(({ media_attachment_id }) => media_attachment_id).filter((id) => uuidPattern.test(id)))];
+    const attachments = mediaAttachmentIds.length
+      ? await serviceRequest<Array<{ id: string; filename: string; file_type: string; is_public: boolean }>>("attachments", {
+        id: `in.(${mediaAttachmentIds.join(",")})`,
+        select: "id,filename,file_type,is_public",
+      })
+      : [];
+    const attachmentById = new Map(attachments.map((attachment) => [attachment.id, attachment]));
+    const videoStatuses = Object.fromEntries(await Promise.all(episodes
+      .filter((episode) => episode.media_type === "video")
+      .map(async (episode) => {
+        const attachment = attachmentById.get(episode.media_attachment_id);
+        if (!attachment || attachment.file_type !== "video" || attachment.is_public !== false || !attachment.filename.startsWith("life-journey-podcast/")) {
+          return [episode.id, null];
+        }
+        const videos = await serviceRequest<Array<{ status: string }>>("video_uploads", {
+          filename: `eq.${attachment.filename}`,
+          select: "status",
+          limit: "1",
+        });
+        return [episode.id, videos[0]?.status || null];
+      })));
+    response.json({ episodes, assignments, privatePlaybackEpisodeIds: privatePlayback.map(({ episode_id }) => episode_id), videoStatuses });
   } catch (error) {
     sendError(response, error);
   }
@@ -252,14 +274,29 @@ export const updateLifeJourneyEpisode: RequestHandler = async (request, response
       throw fail("Choose a valid episode status", 400);
     }
     if (status === "published") {
-      const episodes = await serviceRequest<Array<{ rights_attested_at: string | null; media_type: "audio" | "video" }>>("life_journey_episodes", {
+      const episodes = await serviceRequest<Array<{ rights_attested_at: string | null; media_type: "audio" | "video"; media_attachment_id: string }>>("life_journey_episodes", {
         id: `eq.${episodeId}`,
-        select: "rights_attested_at,media_type",
+        select: "rights_attested_at,media_type,media_attachment_id",
         limit: "1",
       });
-      if (!episodes[0]?.rights_attested_at) throw fail("Confirm the content rights before publishing", 400);
       if (!episodes[0]) throw fail("Episode was not found", 404);
+      if (!episodes[0].rights_attested_at) throw fail("Confirm the content rights before publishing", 400);
+      const attachments = await serviceRequest<Array<{ filename: string; file_type: string; is_public: boolean }>>("attachments", {
+        id: `eq.${episodes[0].media_attachment_id}`,
+        select: "filename,file_type,is_public",
+        limit: "1",
+      });
+      const attachment = attachments[0];
+      if (!attachment || attachment.is_public !== false || attachment.file_type !== episodes[0].media_type) {
+        throw fail("Episode media must remain private before publishing", 400);
+      }
       if (episodes[0].media_type === "video") {
+        const videos = await serviceRequest<Array<{ asset_id: string | null; status: string }>>("video_uploads", {
+          filename: `eq.${attachment.filename}`,
+          select: "asset_id,status",
+          limit: "1",
+        });
+        if (videos[0]?.status !== "ready" || !videos[0].asset_id) throw fail("Wait for Mux processing to finish before publishing", 409);
         const playback = await serviceRequest<Array<{ episode_id: string }>>("life_journey_episode_playback", {
           episode_id: `eq.${episodeId}`,
           select: "episode_id",

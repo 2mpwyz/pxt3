@@ -20,6 +20,7 @@ type Episode = {
   published_at: string | null;
   created_at: string;
   privatePlaybackReady?: boolean;
+  muxStatus?: string | null;
 };
 type Guest = { user_id: string; email: string; first_name: string | null; last_name: string | null };
 type Assignment = { id: string; episode_id: string; guest_user_id: string; revoked_at: string | null };
@@ -70,9 +71,13 @@ const LifeJourneyManagePage = () => {
         return;
       }
       if (!episodeResponse.ok || !guestResponse.ok) throw new Error("Studio data could not be loaded.");
-      const episodeData = await episodeResponse.json() as { episodes: Episode[]; assignments: Assignment[]; privatePlaybackEpisodeIds: string[] };
+      const episodeData = await episodeResponse.json() as { episodes: Episode[]; assignments: Assignment[]; privatePlaybackEpisodeIds: string[]; videoStatuses: Record<string, string | null> };
       const guestData = await guestResponse.json() as { guests: Guest[] };
-      setEpisodes(episodeData.episodes.map((episode) => ({ ...episode, privatePlaybackReady: episodeData.privatePlaybackEpisodeIds.includes(episode.id) })));
+      setEpisodes(episodeData.episodes.map((episode) => ({
+        ...episode,
+        privatePlaybackReady: episodeData.privatePlaybackEpisodeIds.includes(episode.id),
+        muxStatus: episodeData.videoStatuses[episode.id] ?? null,
+      })));
       setAssignments(episodeData.assignments);
       setGuests(guestData.guests);
       if (!selectedEpisodeId && episodeData.episodes[0]) setSelectedEpisodeId(episodeData.episodes[0].id);
@@ -101,7 +106,13 @@ const LifeJourneyManagePage = () => {
     }
     setMediaAttachmentId(uploaded.attachmentId);
     setMediaName(uploaded.originalName);
-    setNotice(file.type.startsWith("video/") ? "Video uploaded. Mux processing may take a moment before playback is ready." : "Private audio upload is ready to attach to an episode.");
+    if (file.type.startsWith("video/")) {
+      setNotice(uploaded.muxProcessingError
+        ? "The private video uploaded, but Mux processing could not be started. Upload a new copy before publishing."
+        : "Video uploaded. Mux processing may take a moment before playback is ready.");
+    } else {
+      setNotice("Private audio upload is ready to attach to an episode.");
+    }
   };
 
   const uploadThumbnail = async (file?: File) => {
@@ -143,8 +154,11 @@ const LifeJourneyManagePage = () => {
       setMediaName("");
       setThumbnailUrl("");
       setRightsAttested(false);
-      setNotice("Draft saved. Assign it to a guest, then publish when it is ready.");
+      setNotice(result.episode.media_type === "video"
+        ? "Draft saved. Mux is processing the video; private playback will be prepared when it is ready."
+        : "Draft saved. Assign it to a guest, then publish when it is ready.");
       await refresh();
+      if (result.episode.media_type === "video") await prepareVideoPlayback(result.episode);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Episode could not be saved.");
     } finally {
@@ -189,7 +203,9 @@ const LifeJourneyManagePage = () => {
       const result = await response.json() as { status?: string; error?: string };
       if (response.status === 409) throw new Error("Mux is still processing this video. Try again shortly.");
       if (!response.ok) throw new Error(result.error || "Private playback could not be prepared.");
-      setNotice("Signed private playback is ready for this video.");
+      setNotice(result.status === "ready"
+        ? "Private playback is ready for this video."
+        : "Private playback is secured. Mux is still processing; publishing will be available when it is ready.");
       await refresh();
     } catch (prepareError) {
       setError(prepareError instanceof Error ? prepareError.message : "Private playback could not be prepared.");
@@ -340,14 +356,14 @@ const LifeJourneyManagePage = () => {
                     <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f3ebe3] text-[#9b674a]">{episode.media_type === "audio" ? <AudioLines className="h-5 w-5" /> : <Video className="h-5 w-5" />}</span>
-                        <div className="min-w-0"><p className="truncate font-medium">{episode.title}</p><p className="mt-1 text-xs text-[#737a80]">{assignments.filter((item) => item.episode_id === episode.id && !item.revoked_at).length} guest assignments</p></div>
+                        <div className="min-w-0"><p className="truncate font-medium">{episode.title}</p><p className="mt-1 text-xs text-[#737a80]">{assignments.filter((item) => item.episode_id === episode.id && !item.revoked_at).length} guest assignments</p>{episode.media_type === "video" && episode.status === "draft" && <p className="mt-1 text-xs text-[#737a80]" role="status">Mux: {episode.muxStatus || "waiting for processing"}</p>}</div>
                       </div>
                       <div className="flex items-center gap-3">
                         <Badge className={episode.status === "published" ? "bg-[#eaf0eb] text-[#42684d] hover:bg-[#eaf0eb]" : "bg-[#f2eee8] text-[#77513d] hover:bg-[#f2eee8]"}>{episode.status}</Badge>
                         {episode.status === "draft" ? (
                           <>
                             {episode.media_type === "video" && !episode.privatePlaybackReady && <Button type="button" variant="outline" size="sm" disabled={busy || preparingEpisodeId === episode.id} onClick={() => void prepareVideoPlayback(episode)}>{preparingEpisodeId === episode.id ? "Preparing…" : "Prepare private video"}</Button>}
-                            <Button type="button" size="sm" disabled={busy || !assignments.some((item) => item.episode_id === episode.id && !item.revoked_at) || (episode.media_type === "video" && !episode.privatePlaybackReady)} onClick={() => void changeStatus(episode, "published")}><Check className="mr-1 h-4 w-4" /> Publish</Button>
+                            <Button type="button" size="sm" disabled={busy || !assignments.some((item) => item.episode_id === episode.id && !item.revoked_at) || (episode.media_type === "video" && (!episode.privatePlaybackReady || episode.muxStatus !== "ready"))} onClick={() => void changeStatus(episode, "published")}><Check className="mr-1 h-4 w-4" /> Publish</Button>
                           </>
                         ) : episode.status === "published" ? (
                           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void changeStatus(episode, "archived")}><Archive className="mr-1 h-4 w-4" /> Archive</Button>

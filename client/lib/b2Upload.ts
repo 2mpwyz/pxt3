@@ -147,7 +147,7 @@ export async function uploadFileWithMetadata(
   folderPath: string,
   userId: string,
   isPublic = true
-): Promise<{ attachmentId: string | null; publicUrl: string; error: string | null }> {
+): Promise<{ attachmentId: string | null; publicUrl: string; error: string | null; muxProcessingError?: string }> {
   try {
     // Step 1: Upload file to B2
     const uploadResult = await uploadToB2(file, folderPath, !isPublic);
@@ -196,18 +196,17 @@ export async function uploadFileWithMetadata(
       };
     }
 
-    // Step 4: If it's a video, trigger Mux processing
+    let muxProcessingError: string | undefined;
     if (fileType === 'video' && attachmentData?.id) {
       const muxResult = await processVideoWithMux(uploadResult.filename, userId);
-      if (muxResult.error) {
-        // Don't fail the upload - the attachment is still created and can be played from B2
-      }
+      muxProcessingError = muxResult.error;
     }
 
     return {
       attachmentId: attachmentData?.id || null,
       publicUrl: uploadResult.publicUrl,
       error: null,
+      muxProcessingError,
     };
   } catch (err) {
     return {

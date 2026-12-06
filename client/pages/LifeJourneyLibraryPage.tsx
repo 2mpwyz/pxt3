@@ -31,6 +31,21 @@ const requestHeaders = async () => {
   return { Authorization: `Bearer ${session.access_token}` };
 };
 
+const getPlayback = async (episodeId: string): Promise<Playback> => {
+  const headers = await requestHeaders();
+  const response = await fetch("https://us-central1-speshio.cloudfunctions.net/createLifeJourneyEpisodePlaybackUrl", {
+    method: "POST",
+    headers: {
+      ...headers,
+      "Content-Type": "application/json",
+      apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+    },
+    body: JSON.stringify({ episodeId }),
+  });
+  if (!response.ok) throw new Error("This conversation is not available right now.");
+  return response.json() as Promise<Playback>;
+};
+
 const LifeJourneyLibraryPage = () => {
   const navigate = useNavigate();
   const [episodes, setEpisodes] = useState<Episode[]>([]);
@@ -69,25 +84,39 @@ const LifeJourneyLibraryPage = () => {
     setPlaybackLoading(true);
     setError("");
     try {
-      const headers = await requestHeaders();
-      const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch("https://us-central1-speshio.cloudfunctions.net/createLifeJourneyEpisodePlaybackUrl", {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-        },
-        body: JSON.stringify({ episodeId: episode.id }),
-      });
-      if (!response.ok) throw new Error("This conversation is not available right now.");
-      setPlayback(await response.json() as Playback);
+      setPlayback(await getPlayback(episode.id));
     } catch (playbackError) {
       setError(playbackError instanceof Error ? playbackError.message : "This conversation is not available right now.");
     } finally {
       setPlaybackLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (selectedEpisode?.media_type !== "video" || !playback?.playbackId || !playback.playbackToken) return;
+    let active = true;
+    const refreshPlayback = async () => {
+      try {
+        const renewed = await getPlayback(selectedEpisode.id);
+        if (!active) return;
+        if (renewed.status !== "ready" || !renewed.playbackId || !renewed.playbackToken) {
+          setPlayback(null);
+          setError("Private video playback is no longer available.");
+          return;
+        }
+        setPlayback(renewed);
+      } catch {
+        if (!active) return;
+        setPlayback(null);
+        setError("Private video playback could not be refreshed.");
+      }
+    };
+    const interval = window.setInterval(() => { void refreshPlayback(); }, 120_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [playback?.playbackId, playback?.playbackToken, selectedEpisode]);
 
   return (
     <main className="min-h-[calc(100vh-4rem)] bg-[#f7f5f0] px-4 py-10 text-[#17212d] sm:px-6 lg:py-14">

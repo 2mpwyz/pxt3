@@ -605,7 +605,7 @@ export const prepareLifeJourneyEpisodePlayback = onRequest({
     return;
   }
   const authorization = request.header("authorization");
-  const token = authorization?.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   const anonKey = request.header("apikey");
   const episodeId = request.body?.episodeId;
   if (!token || !anonKey || typeof episodeId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(episodeId)) {
@@ -653,12 +653,12 @@ export const prepareLifeJourneyEpisodePlayback = onRequest({
       .select("asset_id,status")
       .eq("filename", attachment.filename)
       .maybeSingle();
-    if (videoError || video?.status !== "ready" || !video.asset_id) {
+    if (videoError || !video?.asset_id) {
       response.status(409).set("Cache-Control", "private, no-store").json({ status: video?.status || "pending" });
       return;
     }
     await getOrCreateSignedMuxPlaybackId(episodeId, video.asset_id);
-    response.set("Cache-Control", "private, no-store").json({ status: "ready" });
+    response.set("Cache-Control", "private, no-store").json({ status: video.status });
   } catch {
     response.status(500).json({ error: "Private video playback could not be prepared" });
   }
