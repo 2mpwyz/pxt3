@@ -16,7 +16,6 @@ type Episode = {
   media_type: "audio" | "video";
   media_attachment_id: string;
   thumbnail_attachment_id: string | null;
-  thumbnail_attachment_id?: string | null;
   status: "draft" | "published" | "archived";
   published_at: string | null;
   created_at: string;
