@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
-import { createHash, createSign, randomBytes } from "node:crypto";
-import { S3Client, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { createHash, createSign, randomBytes, randomUUID } from "node:crypto";
+import { S3Client, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parse } from "csv-parse";
 import { onRequest } from "firebase-functions/v2/https";
@@ -404,6 +404,230 @@ const getOrCreateSignedMuxPlaybackId = async (episodeId: string, assetId: string
   return winner.mux_playback_id;
 };
 
+const privatePodcastBucket = (): string => required("LIFE_JOURNEY_PRIVATE_BUCKET_NAME");
+
+const requireLifeJourneyAdmin = async (request: any): Promise<{ userId: string; showId: string }> => {
+  const authorization = request.header("authorization");
+  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const anonKey = request.header("apikey");
+  if (!token || !anonKey) throw new Error("An authenticated podcast administrator is required");
+  const userClient = createClient(required("SUPABASE_URL"), anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: authorization } },
+  });
+  const { data: { user }, error: authError } = await userClient.auth.getUser(token);
+  if (authError || !user) throw new Error("Your sign-in session has expired");
+  const client = supabase();
+  const { data: show, error: showError } = await client
+    .from("life_journey_podcast_shows")
+    .select("id")
+    .eq("slug", "life-journey")
+    .eq("is_active", true)
+    .maybeSingle();
+  if (showError || !show) throw new Error("Life Journey Podcast is not configured");
+  const { data: admin, error: adminError } = await client
+    .from("life_journey_show_admins")
+    .select("user_id")
+    .eq("show_id", show.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (adminError || !admin) throw new Error("Podcast administrator access is required");
+  return { userId: user.id, showId: show.id };
+};
+
+export const createLifeJourneyPodcastUploadUrl = onRequest({
+  region: "us-central1",
+  cors: true,
+  secrets: ["SUPABASE_SERVICE_ROLE_KEY", "B2_KEY_ID", "B2_APPLICATION_KEY"],
+}, async (request, response) => {
+  response.set("Cache-Control", "private, no-store");
+  if (request.method !== "POST") {
+    response.status(405).json({ error: "POST required" });
+    return;
+  }
+  try {
+    const { userId, showId } = await requireLifeJourneyAdmin(request);
+    const { fileName, fileSize, mimeType, fileType } = request.body || {};
+    const allowedMimeTypes: Record<string, string[]> = {
+      audio: ["audio/aac", "audio/flac", "audio/m4a", "audio/mp3", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "audio/x-wav"],
+      video: ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-msvideo"],
+      image: ["image/avif", "image/jpeg", "image/png", "image/webp"],
+    };
+    const sizeLimit = fileType === "video" ? 10 * 1024 ** 3 : fileType === "audio" ? 1024 ** 3 : 15 * 1024 ** 2;
+    if (typeof fileName !== "string" || !fileName.trim() || fileName.length > 255
+      || !Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > sizeLimit
+      || typeof fileType !== "string" || !allowedMimeTypes[fileType]?.includes(mimeType)) {
+      response.status(400).json({ error: "File type, name, or size is not supported" });
+      return;
+    }
+    const safeName = fileName.split(/[\\/]/).pop()!.replace(/[\r\n\0]/g, "_");
+    const objectKey = `${fileType === "image" ? "life-journey-thumbnails" : "life-journey-podcast"}/${randomUUID()}`;
+    const client = supabase();
+    const { data: upload, error: uploadError } = await client
+      .from("life_journey_private_uploads")
+      .insert({
+        show_id: showId,
+        user_id: userId,
+        object_key: objectKey,
+        original_name: safeName,
+        file_size: fileSize,
+        mime_type: mimeType,
+        file_type: fileType,
+        expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      })
+      .select("id")
+      .single();
+    if (uploadError || !upload) throw uploadError || new Error("Upload could not be prepared");
+    const uploadUrl = await getSignedUrl(b2(), new PutObjectCommand({
+      Bucket: privatePodcastBucket(),
+      Key: objectKey,
+      ContentType: mimeType,
+      ContentLength: fileSize,
+    }), { expiresIn: 900 });
+    response.status(201).json({ uploadId: upload.id, uploadUrl });
+  } catch (error) {
+    response.status(403).json({ error: error instanceof Error ? error.message : "Upload could not be prepared" });
+  }
+});
+
+export const completeLifeJourneyPodcastUpload = onRequest({
+  region: "us-central1",
+  cors: true,
+  secrets: ["SUPABASE_SERVICE_ROLE_KEY", "B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET"],
+}, async (request, response) => {
+  response.set("Cache-Control", "private, no-store");
+  if (request.method !== "POST") {
+    response.status(405).json({ error: "POST required" });
+    return;
+  }
+  try {
+    const { userId, showId } = await requireLifeJourneyAdmin(request);
+    const uploadId = request.body?.uploadId;
+    if (typeof uploadId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(uploadId)) {
+      response.status(400).json({ error: "A valid upload is required" });
+      return;
+    }
+    const client = supabase();
+    const { data: upload, error: uploadError } = await client
+      .from("life_journey_private_uploads")
+      .select("id,show_id,user_id,object_key,original_name,file_size,mime_type,file_type,status,attachment_id,mux_asset_id,expires_at")
+      .eq("id", uploadId)
+      .eq("show_id", showId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (uploadError || !upload || new Date(upload.expires_at).getTime() <= Date.now()) {
+      response.status(404).json({ error: "Upload was not found or has expired" });
+      return;
+    }
+    if (upload.status === "completed" && upload.attachment_id) {
+      const { data: video } = upload.file_type === "video"
+        ? await client.from("video_uploads").select("status").eq("filename", upload.object_key).maybeSingle()
+        : { data: null };
+      response.json({ attachmentId: upload.attachment_id, fileName: upload.original_name, fileType: upload.file_type, muxStatus: video?.status });
+      return;
+    }
+    const head = await b2().send(new HeadObjectCommand({ Bucket: privatePodcastBucket(), Key: upload.object_key }));
+    if (head.ContentLength !== upload.file_size || head.ContentType?.toLowerCase() !== upload.mime_type.toLowerCase()) {
+      response.status(400).json({ error: "The uploaded file does not match its signed upload details" });
+      return;
+    }
+    let attachmentId = upload.attachment_id as string | null;
+    if (!attachmentId) {
+      const { data: attachment, error: attachmentError } = await client
+        .from("attachments")
+        .insert({
+          user_id: userId,
+          filename: upload.object_key,
+          original_name: upload.original_name,
+          file_size: upload.file_size,
+          mime_type: upload.mime_type,
+          b2_url: `private://${upload.object_key}`,
+          file_type: upload.file_type,
+          is_public: false,
+        })
+        .select("id")
+        .single();
+      if (attachmentError || !attachment) throw attachmentError || new Error("Attachment record could not be created");
+      attachmentId = attachment.id;
+      const { error: stagingError } = await client
+        .from("life_journey_private_uploads")
+        .update({ attachment_id: attachmentId, status: "processing" })
+        .eq("id", uploadId);
+      if (stagingError) throw stagingError;
+    }
+
+    let muxStatus: string | undefined;
+    if (upload.file_type === "video") {
+      let assetId = upload.mux_asset_id as string | null;
+      if (!assetId) {
+        const inputUrl = await getSignedUrl(b2(), new GetObjectCommand({ Bucket: privatePodcastBucket(), Key: upload.object_key }), { expiresIn: 43_200 });
+        const muxAuthorization = `Basic ${Buffer.from(`${required("MUX_TOKEN_ID")}:${required("MUX_TOKEN_SECRET")}`).toString("base64")}`;
+        const muxResponse = await fetch("https://api.mux.com/video/v1/assets", {
+          method: "POST",
+          headers: { Authorization: muxAuthorization, "Content-Type": "application/json" },
+          body: JSON.stringify({ inputs: [{ url: inputUrl }], playback_policies: ["signed"], video_quality: "basic" }),
+          signal: AbortSignal.timeout(30_000),
+        });
+        const muxData = await muxResponse.json().catch(() => null) as { data?: { id?: string; status?: string } } | null;
+        if (!muxResponse.ok || !muxData?.data?.id) throw new Error("Mux could not start processing this video");
+        assetId = muxData.data.id;
+        muxStatus = muxData.data.status || "processing";
+        const { error: saveAssetError } = await client
+          .from("life_journey_private_uploads")
+          .update({ mux_asset_id: assetId, status: "processing" })
+          .eq("id", uploadId);
+        if (saveAssetError) throw saveAssetError;
+      } else {
+        const muxAuthorization = `Basic ${Buffer.from(`${required("MUX_TOKEN_ID")}:${required("MUX_TOKEN_SECRET")}`).toString("base64")}`;
+        const muxResponse = await fetch(`https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}`, {
+          headers: { Authorization: muxAuthorization },
+          signal: AbortSignal.timeout(15_000),
+        });
+        const muxData = await muxResponse.json().catch(() => null) as { data?: { status?: string } } | null;
+        if (!muxResponse.ok || !muxData?.data) throw new Error("Mux status could not be checked");
+        muxStatus = muxData.data.status || "processing";
+      }
+      const { data: existingVideo } = await client.from("video_uploads").select("id").eq("filename", upload.object_key).maybeSingle();
+      const videoRecord = {
+        user_id: userId,
+        filename: upload.object_key,
+        b2_url: `private://${upload.object_key}`,
+        asset_id: assetId,
+        status: muxStatus === "ready" ? "ready" : "processing",
+      };
+      const { error: videoError } = existingVideo
+        ? await client.from("video_uploads").update(videoRecord).eq("id", existingVideo.id)
+        : await client.from("video_uploads").insert(videoRecord);
+      if (videoError) throw videoError;
+      const { error: completeError } = await client
+        .from("life_journey_private_uploads")
+        .update({ attachment_id: attachmentId, status: "completed" })
+        .eq("id", uploadId);
+      if (completeError) throw completeError;
+    } else {
+      const { error: completeError } = await client
+        .from("life_journey_private_uploads")
+        .update({ attachment_id: attachmentId, status: "completed" })
+        .eq("id", uploadId);
+      if (completeError) throw completeError;
+    }
+    response.status(201).json({ attachmentId, fileName: upload.original_name, fileType: upload.file_type, muxStatus });
+  } catch (error) {
+    response.status(500).json({ error: error instanceof Error ? error.message : "Private upload could not be completed" });
+  }
+});
+
+const signPrivatePodcastUrl = (storageKey: string, mimeType: string): Promise<string> => getSignedUrl(
+  b2(),
+  new GetObjectCommand({
+    Bucket: privatePodcastBucket(),
+    Key: storageKey,
+    ResponseContentType: mimeType,
+    ResponseContentDisposition: "inline",
+  }),
+  { expiresIn: 900 },
+);
+
 const signDownloadUrl = (storageKey: string, originalName: string): Promise<string> => {
   const filename = originalName.split(/[\\/]/).pop()!
     .replace(/[\r\n";]/g, "_") || "attachment";
@@ -501,7 +725,7 @@ export const createAttachmentDownloadUrl = onRequest({
 export const createLifeJourneyEpisodePlaybackUrl = onRequest({
   region: "us-central1",
   cors: true,
-  secrets: ["B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET", "MUX_SIGNING_KEY_ID", "MUX_SIGNING_PRIVATE_KEY"],
+  secrets: ["SUPABASE_SERVICE_ROLE_KEY", "B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET", "MUX_SIGNING_KEY_ID", "MUX_SIGNING_PRIVATE_KEY"],
 }, async (request, response) => {
   if (request.method !== "POST") {
     response.status(405).json({ error: "POST required" });
@@ -542,7 +766,7 @@ export const createLifeJourneyEpisodePlaybackUrl = onRequest({
 
     const { data: episode, error: episodeError } = await userClient
       .from("life_journey_episodes")
-      .select("media_type,media_attachment_id")
+      .select("media_type,media_attachment_id,thumbnail_attachment_id")
       .eq("id", episodeId)
       .eq("status", "published")
       .maybeSingle();
@@ -561,15 +785,20 @@ export const createLifeJourneyEpisodePlaybackUrl = onRequest({
       return;
     }
 
+    const thumbnail = episode.thumbnail_attachment_id
+      ? await supabase()
+        .from("attachments")
+        .select("filename,mime_type,file_type,is_public")
+        .eq("id", episode.thumbnail_attachment_id)
+        .maybeSingle()
+      : { data: null, error: null };
+    const thumbnailUrl = thumbnail.data && !thumbnail.error && thumbnail.data.file_type === "image" && thumbnail.data.is_public === false
+      ? await signPrivatePodcastUrl(thumbnail.data.filename, thumbnail.data.mime_type)
+      : null;
+
     if (episode.media_type === "audio") {
-      const command = new GetObjectCommand({
-        Bucket: bucket(),
-        Key: attachment.filename,
-        ResponseContentType: attachment.mime_type,
-        ResponseContentDisposition: "inline",
-      });
-      const url = await getSignedUrl(b2(), command, { expiresIn: 21_600 });
-      response.set("Cache-Control", "private, no-store").json({ mediaType: "audio", url, mimeType: attachment.mime_type });
+      const url = await signPrivatePodcastUrl(attachment.filename, attachment.mime_type);
+      response.set("Cache-Control", "private, no-store").json({ mediaType: "audio", url, mimeType: attachment.mime_type, thumbnailUrl });
       return;
     }
 
@@ -578,8 +807,21 @@ export const createLifeJourneyEpisodePlaybackUrl = onRequest({
       .select("asset_id,status")
       .eq("filename", attachment.filename)
       .maybeSingle();
-    if (videoError || video?.status !== "ready" || !video.asset_id) {
-      response.set("Cache-Control", "private, no-store").json({ mediaType: "video", status: video?.status || "pending" });
+    if (videoError || !video?.asset_id) {
+      response.set("Cache-Control", "private, no-store").json({ mediaType: "video", status: video?.status || "pending", thumbnailUrl });
+      return;
+    }
+    const muxAuthorization = `Basic ${Buffer.from(`${required("MUX_TOKEN_ID")}:${required("MUX_TOKEN_SECRET")}`).toString("base64")}`;
+    const assetResponse = await fetch(`https://api.mux.com/video/v1/assets/${encodeURIComponent(video.asset_id)}`, {
+      headers: { Authorization: muxAuthorization },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const assetData = await assetResponse.json().catch(() => null) as { data?: { status?: string } } | null;
+    if (!assetResponse.ok || !assetData?.data) throw new Error("Mux video status could not be checked");
+    const muxStatus = assetData.data.status || "processing";
+    if (video.status !== muxStatus) await supabase().from("video_uploads").update({ status: muxStatus }).eq("filename", attachment.filename);
+    if (muxStatus !== "ready") {
+      response.set("Cache-Control", "private, no-store").json({ mediaType: "video", status: muxStatus, thumbnailUrl });
       return;
     }
 
@@ -589,6 +831,7 @@ export const createLifeJourneyEpisodePlaybackUrl = onRequest({
       status: "ready",
       playbackId,
       playbackToken: signMuxPlaybackToken(playbackId),
+      thumbnailUrl,
     });
   } catch {
     response.status(500).json({ error: "Could not prepare episode playback" });
@@ -598,42 +841,26 @@ export const createLifeJourneyEpisodePlaybackUrl = onRequest({
 export const prepareLifeJourneyEpisodePlayback = onRequest({
   region: "us-central1",
   cors: true,
-  secrets: ["B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET", "MUX_SIGNING_KEY_ID", "MUX_SIGNING_PRIVATE_KEY"],
+  secrets: ["SUPABASE_SERVICE_ROLE_KEY", "B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET", "MUX_SIGNING_KEY_ID", "MUX_SIGNING_PRIVATE_KEY"],
 }, async (request, response) => {
   if (request.method !== "POST") {
     response.status(405).json({ error: "POST required" });
     return;
   }
-  const authorization = request.header("authorization");
-  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
-  const anonKey = request.header("apikey");
   const episodeId = request.body?.episodeId;
-  if (!token || !anonKey || typeof episodeId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(episodeId)) {
-    response.status(401).json({ error: "An administrator and episode are required" });
+  if (typeof episodeId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(episodeId)) {
+    response.status(400).json({ error: "A video episode is required" });
     return;
   }
 
   try {
-    const userClient = createClient(required("SUPABASE_URL"), anonKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: { headers: { Authorization: authorization } },
-    });
-    const { data: { user }, error: authError } = await userClient.auth.getUser(token);
-    if (authError || !user) {
-      response.status(401).json({ error: "Your sign-in session has expired" });
-      return;
-    }
-    const { data: isPlatformAdmin, error: adminError } = await userClient.rpc("is_platform_admin");
-    if (adminError || isPlatformAdmin !== true) {
-      response.status(403).json({ error: "Podcast administrator access is required" });
-      return;
-    }
-
+    const { showId } = await requireLifeJourneyAdmin(request);
     const client = supabase();
     const { data: episode, error: episodeError } = await client
       .from("life_journey_episodes")
       .select("id,media_type,media_attachment_id,status")
       .eq("id", episodeId)
+      .eq("show_id", showId)
       .maybeSingle();
     if (episodeError || !episode || episode.status === "archived" || episode.media_type !== "video") {
       response.status(404).json({ error: "Video episode was not found" });
@@ -657,8 +884,17 @@ export const prepareLifeJourneyEpisodePlayback = onRequest({
       response.status(409).set("Cache-Control", "private, no-store").json({ status: video?.status || "pending" });
       return;
     }
+    const muxAuthorization = `Basic ${Buffer.from(`${required("MUX_TOKEN_ID")}:${required("MUX_TOKEN_SECRET")}`).toString("base64")}`;
+    const assetResponse = await fetch(`https://api.mux.com/video/v1/assets/${encodeURIComponent(video.asset_id)}`, {
+      headers: { Authorization: muxAuthorization },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const assetData = await assetResponse.json().catch(() => null) as { data?: { status?: string } } | null;
+    if (!assetResponse.ok || !assetData?.data) throw new Error("Mux video status could not be checked");
+    const muxStatus = assetData.data.status || "processing";
+    await client.from("video_uploads").update({ status: muxStatus }).eq("filename", attachment.filename);
     await getOrCreateSignedMuxPlaybackId(episodeId, video.asset_id);
-    response.set("Cache-Control", "private, no-store").json({ status: video.status });
+    response.set("Cache-Control", "private, no-store").json({ status: muxStatus });
   } catch {
     response.status(500).json({ error: "Private video playback could not be prepared" });
   }

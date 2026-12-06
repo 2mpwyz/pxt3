@@ -12,7 +12,6 @@ type Episode = {
   title: string;
   description: string | null;
   media_type: "audio" | "video";
-  thumbnail_url: string | null;
   published_at: string;
 };
 
@@ -23,6 +22,7 @@ type Playback = {
   mimeType?: string;
   playbackId?: string;
   playbackToken?: string;
+  thumbnailUrl?: string | null;
 };
 
 const requestHeaders = async () => {
@@ -160,11 +160,7 @@ const LifeJourneyLibraryPage = () => {
                     aria-pressed={selectedEpisode?.id === episode.id}
                     className={`flex w-full items-center gap-4 rounded-2xl border bg-white p-3 text-left transition hover:border-[#b67b55]/50 hover:shadow-sm ${selectedEpisode?.id === episode.id ? "border-[#9b674a] ring-1 ring-[#9b674a]/20" : "border-[#e8e2d9]"}`}
                   >
-                    {episode.thumbnail_url ? (
-                      <img src={episode.thumbnail_url} alt="" loading="lazy" className="h-20 w-24 shrink-0 rounded-xl object-cover" />
-                    ) : (
-                      <span className="flex h-20 w-24 shrink-0 items-center justify-center rounded-xl bg-[#e9e2d8] text-[#9b674a]"><AudioLines className="h-7 w-7" /></span>
-                    )}
+                    <span className="flex h-20 w-24 shrink-0 items-center justify-center rounded-xl bg-[#e9e2d8] text-[#9b674a]"><AudioLines className="h-7 w-7" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{episode.title}</span>
                       <span className="mt-1 block text-sm text-[#737a80]">{episode.media_type === "audio" ? "Audio conversation" : "Video conversation"}</span>
@@ -180,6 +176,7 @@ const LifeJourneyLibraryPage = () => {
           <section aria-label="Selected conversation" className="min-w-0">
             {selectedEpisode ? (
               <Card className="overflow-hidden rounded-2xl border-[#e8e2d9] bg-white shadow-sm">
+                {playback?.thumbnailUrl && <img src={playback.thumbnailUrl} alt="" className="max-h-80 w-full object-cover" />}
                 {selectedEpisode.media_type === "video" && playback?.playbackId && playback.playbackToken ? (
                   <MuxVideoPlayer
                     key={selectedEpisode.id}
