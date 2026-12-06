@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import Header from "./components/layout/Header";
-import Footer, { CompactFooter, useLegalAudience } from "./components/layout/Footer";
+import { CompactFooter, useLegalAudience } from "./components/layout/Footer";
 import ServicesFooter from "./components/layout/ServicesFooter";
 import ServicesHomePage from "./pages/ServicesHomePage";
 import HomePage from "./pages/HomePage";
+import LifeJourneyLibraryPage from "./pages/LifeJourneyLibraryPage";
+import LifeJourneyManagePage from "./pages/LifeJourneyManagePage";
 import { supabase, useSupabaseAuth } from "./lib/supabase";
 import { RewardsPointsProvider } from "./lib/rewardsPointsContext";
 import {
@@ -129,7 +131,7 @@ function RoleAwareHomePage() {
   }
 
   if (role === "guest") {
-    return <><HomePage displayName={displayName} /><Footer /></>;
+    return <HomePage displayName={displayName} />;
   }
 
   return <><ServicesHomePage role={role === "manager" ? "manager" : "worker"} displayName={displayName} /><ServicesFooter audience={role === "manager" ? "manager" : "worker"} /></>;
@@ -268,6 +270,8 @@ function AppShell() {
             <Route path="/checkout/flutterwave-return" element={<FlutterwaveReturnPage />} />
             <Route path="/staff/menu" element={<MenuManagementPage />} />
             <Route path="/profile" element={<RoleAwareProfilePage />} />
+            <Route path="/podcasts" element={<LifeJourneyLibraryPage />} />
+            <Route path="/podcast/manage" element={<LifeJourneyManagePage />} />
             <Route path="/staff" element={<StaffPortalPage />} />
             <Route path="/management" element={<ManagementPage />} />
             <Route path="/platform/hotels" element={<PlatformHotelsPage />} />

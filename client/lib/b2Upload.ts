@@ -34,10 +34,14 @@ export interface UploadResult {
  */
 export async function uploadToB2(
   file: File,
-  folderPath: string
+  folderPath: string,
+  privateUpload = false
 ): Promise<UploadResult> {
   try {
-    const filename = `${folderPath}/${Date.now()}-${file.name}`;
+    const extension = file.name.match(/\.[a-zA-Z0-9]{1,10}$/)?.[0] || "";
+    const filename = privateUpload
+      ? `${folderPath}/${crypto.randomUUID()}${extension}`
+      : `${folderPath}/${Date.now()}-${file.name}`;
     const contentType = file.type || 'application/octet-stream';
 
     // Upload file via Edge Function (server-side, no CORS issues)
@@ -141,11 +145,12 @@ async function processVideoWithMux(
 export async function uploadFileWithMetadata(
   file: File,
   folderPath: string,
-  userId: string
+  userId: string,
+  isPublic = true
 ): Promise<{ attachmentId: string | null; publicUrl: string; error: string | null }> {
   try {
     // Step 1: Upload file to B2
-    const uploadResult = await uploadToB2(file, folderPath);
+    const uploadResult = await uploadToB2(file, folderPath, !isPublic);
 
     if (uploadResult.error) {
       return {
@@ -177,7 +182,7 @@ export async function uploadFileWithMetadata(
         b2_url: uploadResult.publicUrl,
         b2_file_id: uploadResult.fileId,
         file_type: fileType,
-        is_public: true,
+        is_public: isPublic,
       })
       .select('id')
       .single();

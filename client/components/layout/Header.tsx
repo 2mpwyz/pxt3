@@ -19,20 +19,16 @@ import {
   PopoverTrigger,
 } from "../ui/popover";
 import {
+  AudioLines,
   Crown,
-  Hotel,
   Menu,
   User,
-  UserPlus,
   Calendar,
   Utensils,
   Briefcase,
-  MapPin,
-  ShoppingBag,
   Users,
   Settings,
   Bell,
-  Heart,
   CheckSquare,
   BarChart3,
   BookOpen,
@@ -69,6 +65,7 @@ const Header = () => {
   const [canManageMenu, setCanManageMenu] = useState(() => {
     return getCachedHomeIdentity()?.role === "manager";
   });
+  const [isGuest, setIsGuest] = useState(true);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -92,6 +89,7 @@ const Header = () => {
         setRewardsBalance(null);
         clearCachedHomeIdentity();
         setCanManageMenu(false);
+        setIsGuest(true);
         setIsPlatformAdmin(false);
         setLoading(false);
         return;
@@ -125,6 +123,7 @@ const Header = () => {
           .maybeSingle();
         const cachedRole = getCachedHomeIdentity()?.role;
         const role: AppRole = resolveHeaderRole(profile?.role) ?? resolveHeaderRole(cachedRole) ?? "guest";
+        setIsGuest(role === "guest");
         const canManage = role === "manager" ||
           (role === "worker" &&
             profile?.hotel_organization_id === tenant?.organizationId &&
@@ -199,6 +198,7 @@ const Header = () => {
         setRewardsBalance(null);
         clearCachedHomeIdentity();
         setCanManageMenu(false);
+        setIsGuest(true);
         setIsPlatformAdmin(false);
         setNotifications([]);
         setUnreadCount(0);
@@ -260,85 +260,25 @@ const Header = () => {
     }
   };
 
-  // Stay and Experience remain defined for future navigation use; Dine is currently visible.
-  const guestNavItems_disabled = [
+  const guestNavItems = [
     {
-      title: "Stay",
+      title: "Podcast",
       items: [
         {
-          title: "Book a Room",
-          href: "/book",
-          icon: Hotel,
-          description: "Luxury accommodations await",
+          title: "About Life Journey",
+          href: "/",
+          icon: AudioLines,
+          description: "A space for meaningful stories",
         },
         {
-          title: "Spa & Wellness",
-          href: "/spa",
-          icon: Heart,
-          description: "Rejuvenate your body and soul",
-        },
-        {
-          title: "Fitness Center",
-          href: "/fitness",
-          icon: Users,
-          description: "State-of-the-art facilities",
-        },
-      ],
-    },
-    {
-      title: "Dine",
-      items: [
-        {
-          title: "Digital Menu",
-          href: "/menu",
-          icon: Utensils,
-          description: "Interactive dining experience",
-        },
-        {
-          title: "Special Offers",
-          href: "/offers",
-          icon: Crown,
-          description: "Exclusive deals for special guests",
-        },
-        {
-          title: "Hotel Events",
-          href: "/events",
-          icon: Calendar,
-          description: "Browse and book hotel events",
-        },
-      ],
-    },
-    {
-      title: "Experience",
-      items: [
-        {
-          title: "Travel Desk",
-          href: "/travel",
-          icon: MapPin,
-          description: "Curated local experiences",
-        },
-        {
-          title: "Concierge",
-          href: "/concierge",
-          icon: Settings,
-          description: "Personalized assistance",
-        },
-        {
-          title: "Gift Shop",
-          href: "/shop",
-          icon: ShoppingBag,
-          description: "Luxury souvenirs & more",
-        },
-        {
-          title: "Special Community",
-          href: "/blog",
-          icon: Users,
-          description: "Exclusive member experiences",
+          title: "My conversations",
+          href: "/podcasts",
+          icon: User,
+          description: "Listen to conversations shared with you",
         },
       ],
     },
   ];
-  const guestNavItems = [guestNavItems_disabled[1]];
 
   const staffNavItems = [
     {
@@ -448,19 +388,15 @@ const Header = () => {
       <div className="mx-auto flex h-16 w-full max-w-screen-2xl items-center px-4 sm:px-6 lg:px-8">
         <div className="mr-4 hidden min-w-0 md:flex">
           <Link to="/" className="mr-6 flex items-center space-x-2">
-            {tenant?.logoUrl ? <img src={tenant.logoUrl} alt="" className="h-8 w-8 rounded object-contain" /> : <Crown className="h-8 w-8 text-sheraton-gold" />}
+            <AudioLines className="h-8 w-8 text-sheraton-gold" />
             <div className="flex flex-col">
-              <span className="text-xl font-bold text-sheraton-navy">
-                {tenant?.name || "Hotel"}
-              </span>
-              <span className="text-xs text-sheraton-gold font-medium tracking-wide">
-                SPECIAL
-              </span>
+              <span className="text-lg font-bold text-sheraton-navy">Life Journey</span>
+              <span className="text-xs text-sheraton-gold font-medium tracking-wide">PODCAST</span>
             </div>
           </Link>
           <NavigationMenu>
             <NavigationMenuList>
-              {[...guestNavItems, ...staffNavItems].map((section) => (
+              {(isGuest ? guestNavItems : staffNavItems).map((section) => (
                 <NavigationMenuItem key={section.title}>
                   <NavigationMenuTrigger className="text-foreground/60 hover:text-foreground">
                     {section.title}
@@ -545,18 +481,14 @@ const Header = () => {
               className="flex items-center space-x-2"
               onClick={() => setIsOpen(false)}
             >
-              {tenant?.logoUrl ? <img src={tenant.logoUrl} alt="" className="h-6 w-6 rounded object-contain" /> : <Crown className="h-6 w-6 text-sheraton-gold" />}
+              <AudioLines className="h-6 w-6 text-sheraton-gold" />
               <div className="flex flex-col">
-                <span className="text-lg font-bold text-sheraton-navy">
-                  {tenant?.name || "Hotel"}
-                </span>
-                <span className="text-xs text-sheraton-gold font-medium tracking-wide">
-                  SPECIAL
-                </span>
+                <span className="text-base font-bold text-sheraton-navy">Life Journey</span>
+                <span className="text-xs text-sheraton-gold font-medium tracking-wide">PODCAST</span>
               </div>
             </Link>
             <nav className="flex flex-col space-y-3 mt-6">
-              {[...guestNavItems, ...staffNavItems]
+              {(isGuest ? guestNavItems : staffNavItems)
                 .flatMap((section) => section.items)
                 .filter((item) => item.title !== "Menu Management" || canManageMenu)
                 .map((item) => (
@@ -724,13 +656,15 @@ const Header = () => {
                 </Link>
               </div>
             )}
-            <Link to="/register">
-              <Button variant="ghost" size="sm" className="text-xs">
-                <UserPlus className="mr-1 h-4 w-4" />
-                Join
-              </Button>
-            </Link>
-            <Popover open={isAccountOpen} onOpenChange={setIsAccountOpen}>
+            {!session && (
+              <Link to="/login?returnTo=%2Fpodcasts">
+                <Button variant="ghost" size="sm" className="text-xs">
+                  <User className="mr-1 h-4 w-4" />
+                  Sign in
+                </Button>
+              </Link>
+            )}
+            {session && <Popover open={isAccountOpen} onOpenChange={setIsAccountOpen}>
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
@@ -738,35 +672,49 @@ const Header = () => {
                   className="sheraton-gradient text-white border-0"
                 >
                   <User className="h-4 w-4 mr-1" />
-                  <span>Profile</span>
+                  <span>My space</span>
                   <Badge
                     variant="secondary"
                     className="ml-2 bg-white/20 text-white"
                   >
-                    {rewardsBalance && rewardsBalance.availablePoints > 0
-                      ? `${rewardsBalance.availablePoints.toLocaleString()} points`
-                      : "Rewards"}
+                    {isGuest
+                      ? "Personal"
+                      : rewardsBalance && rewardsBalance.availablePoints > 0
+                        ? `${rewardsBalance.availablePoints.toLocaleString()} points`
+                        : "Workspace"}
                   </Badge>
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-52" align="end">
                 <div className="space-y-2">
                   <Link
-                    to="/profile"
+                    to={isGuest ? "/podcasts" : "/profile"}
                     className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
                     onClick={() => setIsAccountOpen(false)}
                   >
                     <User className="h-4 w-4" />
-                    My Account
+                    {isGuest ? "My conversations" : "My Account"}
                   </Link>
-                  <Link
-                    to="/staff"
-                    className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
-                    onClick={() => setIsAccountOpen(false)}
-                  >
-                    <Briefcase className="h-4 w-4" />
-                    Staff Portal
-                  </Link>
+                  {!isGuest && (
+                    <Link
+                      to="/staff"
+                      className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
+                      onClick={() => setIsAccountOpen(false)}
+                    >
+                      <Briefcase className="h-4 w-4" />
+                      Staff Portal
+                    </Link>
+                  )}
+                  {isPlatformAdmin && (
+                    <Link
+                      to="/podcast/manage"
+                      className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
+                      onClick={() => setIsAccountOpen(false)}
+                    >
+                      <AudioLines className="h-4 w-4" />
+                      Podcast studio
+                    </Link>
+                  )}
                   {isPlatformAdmin && (
                     <Link
                       to="/platform/hotels"
@@ -796,7 +744,7 @@ const Header = () => {
                   </Button>
                 </div>
               </PopoverContent>
-            </Popover>
+            </Popover>}
           </nav>
         </div>
       </div>

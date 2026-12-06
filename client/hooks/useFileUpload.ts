@@ -51,7 +51,8 @@ export function useFileUpload() {
   const uploadFile = useCallback(
     async (
       file: File,
-      folderPath: string = 'uploads'
+      folderPath: string = 'uploads',
+      isPublic = true
     ): Promise<UploadedFile | null> => {
       resetState();
 
@@ -71,7 +72,7 @@ export function useFileUpload() {
         setState((prev) => ({ ...prev, progress: 10 }));
 
         // Upload file with metadata
-        const result = await uploadFileWithMetadata(file, folderPath, user.id);
+        const result = await uploadFileWithMetadata(file, folderPath, user.id, isPublic);
 
         if (result.error) {
           throw new Error(result.error);

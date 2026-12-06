@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createSign, randomBytes } from "node:crypto";
 import { S3Client, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parse } from "csv-parse";
@@ -337,6 +337,73 @@ async function updateDeliveryAudit(client: ReturnType<typeof supabase>, correlat
 
 const runtimeSecrets = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_WEBHOOK_SECRET", "B2_KEY_ID", "B2_APPLICATION_KEY", "BREVO_API_KEY"];
 
+const signMuxPlaybackToken = (playbackId: string): string => {
+  const keyId = required("MUX_SIGNING_KEY_ID");
+  const privateKey = required("MUX_SIGNING_PRIVATE_KEY").replace(/\\n/g, "\n");
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: keyId })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ sub: playbackId, aud: "v", iat: issuedAt, exp: issuedAt + 300 })).toString("base64url");
+  const unsignedToken = `${header}.${payload}`;
+  const signer = createSign("RSA-SHA256");
+  signer.update(unsignedToken);
+  return `${unsignedToken}.${signer.sign(privateKey, "base64url")}`;
+};
+
+const getOrCreateSignedMuxPlaybackId = async (episodeId: string, assetId: string): Promise<string> => {
+  const client = supabase();
+  const { data: existing, error: lookupError } = await client
+    .from("life_journey_episode_playback")
+    .select("mux_playback_id")
+    .eq("episode_id", episodeId)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (existing?.mux_playback_id) return existing.mux_playback_id;
+
+  const muxAuthorization = `Basic ${Buffer.from(`${required("MUX_TOKEN_ID")}:${required("MUX_TOKEN_SECRET")}`).toString("base64")}`;
+  const assetResponse = await fetch(`https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}`, {
+    headers: { Authorization: muxAuthorization },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const assetData = await assetResponse.json().catch(() => null) as { data?: { playback_ids?: Array<{ id: string; policy: string }> } } | null;
+  if (!assetResponse.ok || !assetData?.data) throw new Error("Mux asset could not be verified");
+  for (const playback of assetData.data.playback_ids || []) {
+    if (playback.policy !== "public") continue;
+    const revokeResponse = await fetch(`https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}/playback-ids/${encodeURIComponent(playback.id)}`, {
+      method: "DELETE",
+      headers: { Authorization: muxAuthorization },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!revokeResponse.ok) throw new Error("Public Mux playback could not be disabled");
+  }
+
+  const muxResponse = await fetch(`https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}/playback-ids`, {
+    method: "POST",
+    headers: {
+      Authorization: muxAuthorization,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ policy: "signed" }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const muxData = await muxResponse.json().catch(() => null) as { data?: { id?: string; policy?: string } } | null;
+  if (!muxResponse.ok || muxData?.data?.policy !== "signed" || !muxData.data.id) {
+    throw new Error("Mux did not return a signed playback ID");
+  }
+
+  const { error: insertError } = await client
+    .from("life_journey_episode_playback")
+    .insert({ episode_id: episodeId, mux_playback_id: muxData.data.id });
+  if (!insertError) return muxData.data.id;
+
+  const { data: winner, error: winnerError } = await client
+    .from("life_journey_episode_playback")
+    .select("mux_playback_id")
+    .eq("episode_id", episodeId)
+    .maybeSingle();
+  if (winnerError || !winner?.mux_playback_id) throw insertError;
+  return winner.mux_playback_id;
+};
+
 const signDownloadUrl = (storageKey: string, originalName: string): Promise<string> => {
   const filename = originalName.split(/[\\/]/).pop()!
     .replace(/[\r\n";]/g, "_") || "attachment";
@@ -428,6 +495,172 @@ export const createAttachmentDownloadUrl = onRequest({
     response.set("Cache-Control", "private, no-store").json({ url });
   } catch {
     response.status(500).json({ error: "Could not prepare attachment download" });
+  }
+});
+
+export const createLifeJourneyEpisodePlaybackUrl = onRequest({
+  region: "us-central1",
+  cors: true,
+  secrets: ["B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET", "MUX_SIGNING_KEY_ID", "MUX_SIGNING_PRIVATE_KEY"],
+}, async (request, response) => {
+  if (request.method !== "POST") {
+    response.status(405).json({ error: "POST required" });
+    return;
+  }
+
+  const authorization = request.header("authorization");
+  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const anonKey = request.header("apikey");
+  const episodeId = request.body?.episodeId;
+  if (!token || !anonKey || typeof episodeId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(episodeId)) {
+    response.status(401).json({ error: "An assigned episode is required" });
+    return;
+  }
+
+  try {
+    const userClient = createClient(required("SUPABASE_URL"), anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: authorization } },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser(token);
+    if (authError || !user) {
+      response.status(401).json({ error: "Your sign-in session has expired" });
+      return;
+    }
+
+    const { data: assignment, error: assignmentError } = await userClient
+      .from("life_journey_episode_assignments")
+      .select("episode_id")
+      .eq("episode_id", episodeId)
+      .eq("guest_user_id", user.id)
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (assignmentError || !assignment) {
+      response.status(404).json({ error: "Episode was not found" });
+      return;
+    }
+
+    const { data: episode, error: episodeError } = await userClient
+      .from("life_journey_episodes")
+      .select("media_type,media_attachment_id")
+      .eq("id", episodeId)
+      .eq("status", "published")
+      .maybeSingle();
+    if (episodeError || !episode || !["audio", "video"].includes(episode.media_type)) {
+      response.status(404).json({ error: "Episode was not found" });
+      return;
+    }
+
+    const { data: attachment, error: attachmentError } = await supabase()
+      .from("attachments")
+      .select("filename,original_name,mime_type,is_public,file_type")
+      .eq("id", episode.media_attachment_id)
+      .maybeSingle();
+    if (attachmentError || !attachment || attachment.is_public !== false || attachment.file_type !== episode.media_type) {
+      response.status(404).json({ error: "Private episode media was not found" });
+      return;
+    }
+
+    if (episode.media_type === "audio") {
+      const command = new GetObjectCommand({
+        Bucket: bucket(),
+        Key: attachment.filename,
+        ResponseContentType: attachment.mime_type,
+        ResponseContentDisposition: "inline",
+      });
+      const url = await getSignedUrl(b2(), command, { expiresIn: 21_600 });
+      response.set("Cache-Control", "private, no-store").json({ mediaType: "audio", url, mimeType: attachment.mime_type });
+      return;
+    }
+
+    const { data: video, error: videoError } = await supabase()
+      .from("video_uploads")
+      .select("asset_id,status")
+      .eq("filename", attachment.filename)
+      .maybeSingle();
+    if (videoError || video?.status !== "ready" || !video.asset_id) {
+      response.set("Cache-Control", "private, no-store").json({ mediaType: "video", status: video?.status || "pending" });
+      return;
+    }
+
+    const playbackId = await getOrCreateSignedMuxPlaybackId(episodeId, video.asset_id);
+    response.set("Cache-Control", "private, no-store").json({
+      mediaType: "video",
+      status: "ready",
+      playbackId,
+      playbackToken: signMuxPlaybackToken(playbackId),
+    });
+  } catch {
+    response.status(500).json({ error: "Could not prepare episode playback" });
+  }
+});
+
+export const prepareLifeJourneyEpisodePlayback = onRequest({
+  region: "us-central1",
+  cors: true,
+  secrets: ["B2_KEY_ID", "B2_APPLICATION_KEY", "MUX_TOKEN_ID", "MUX_TOKEN_SECRET", "MUX_SIGNING_KEY_ID", "MUX_SIGNING_PRIVATE_KEY"],
+}, async (request, response) => {
+  if (request.method !== "POST") {
+    response.status(405).json({ error: "POST required" });
+    return;
+  }
+  const authorization = request.header("authorization");
+  const token = authorization?.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const anonKey = request.header("apikey");
+  const episodeId = request.body?.episodeId;
+  if (!token || !anonKey || typeof episodeId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(episodeId)) {
+    response.status(401).json({ error: "An administrator and episode are required" });
+    return;
+  }
+
+  try {
+    const userClient = createClient(required("SUPABASE_URL"), anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: authorization } },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser(token);
+    if (authError || !user) {
+      response.status(401).json({ error: "Your sign-in session has expired" });
+      return;
+    }
+    const { data: isPlatformAdmin, error: adminError } = await userClient.rpc("is_platform_admin");
+    if (adminError || isPlatformAdmin !== true) {
+      response.status(403).json({ error: "Podcast administrator access is required" });
+      return;
+    }
+
+    const client = supabase();
+    const { data: episode, error: episodeError } = await client
+      .from("life_journey_episodes")
+      .select("id,media_type,media_attachment_id,status")
+      .eq("id", episodeId)
+      .maybeSingle();
+    if (episodeError || !episode || episode.status === "archived" || episode.media_type !== "video") {
+      response.status(404).json({ error: "Video episode was not found" });
+      return;
+    }
+    const { data: attachment, error: attachmentError } = await client
+      .from("attachments")
+      .select("filename,is_public,file_type")
+      .eq("id", episode.media_attachment_id)
+      .maybeSingle();
+    if (attachmentError || !attachment || attachment.is_public !== false || attachment.file_type !== "video") {
+      response.status(404).json({ error: "Private episode video was not found" });
+      return;
+    }
+    const { data: video, error: videoError } = await client
+      .from("video_uploads")
+      .select("asset_id,status")
+      .eq("filename", attachment.filename)
+      .maybeSingle();
+    if (videoError || video?.status !== "ready" || !video.asset_id) {
+      response.status(409).set("Cache-Control", "private, no-store").json({ status: video?.status || "pending" });
+      return;
+    }
+    await getOrCreateSignedMuxPlaybackId(episodeId, video.asset_id);
+    response.set("Cache-Control", "private, no-store").json({ status: "ready" });
+  } catch {
+    response.status(500).json({ error: "Private video playback could not be prepared" });
   }
 });
 

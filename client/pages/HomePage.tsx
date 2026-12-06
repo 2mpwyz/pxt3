@@ -1,469 +1,163 @@
-import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { ArrowDown, ArrowRight, AudioLines, BadgeCheck, Heart, LockKeyhole, Mic2 } from "lucide-react";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
+import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import GuestComplaintForm from "../components/GuestComplaintForm";
-import { useHotelTenant } from "../lib/hotelTenant";
-import { useHotelDisplayOffers } from "../hooks/useHotelDisplayOffers";
-import {
-  Crown,
-  Hotel,
-  Utensils,
-  MapPin,
-  Calendar,
-  ShoppingBag,
-  Users,
-  Heart,
-  Star,
-  Gift,
-  Coffee,
-  Sparkles,
-  Clock,
-  QrCode,
-  Bell,
-  Award,
-  Zap,
-  Shield,
-  Wifi,
-} from "lucide-react";
 
 interface HomePageProps {
   displayName?: string;
 }
 
-const HomePage = ({ displayName = "Special Guest" }: HomePageProps) => {
-  const { tenant } = useHotelTenant();
-  const hotelName = tenant?.name || "your hotel";
-  const [timeOfDay, setTimeOfDay] = useState("");
-  const [currentOffer, setCurrentOffer] = useState(0);
+const waveform = [18, 30, 22, 42, 28, 54, 34, 66, 38, 50, 25, 44, 72, 36, 56, 30, 48, 70, 34, 54, 25, 42, 62, 32, 50, 24, 40, 58, 28, 44, 20, 34];
 
-  useEffect(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) setTimeOfDay("morning");
-    else if (hour < 17) setTimeOfDay("afternoon");
-    else setTimeOfDay("evening");
-  }, []);
+const values = [
+  {
+    icon: LockKeyhole,
+    title: "Privacy with purpose",
+    description: "Personal conversations deserve care. Life Journey Podcast is designed around individual listening, not public feeds, rankings, or a directory of guests.",
+  },
+  {
+    icon: BadgeCheck,
+    title: "Your story remains yours",
+    description: "Your words and creative work matter. Sharing a conversation should not mean giving up ownership of your story or your copyright.",
+  },
+  {
+    icon: Heart,
+    title: "Share at your own pace",
+    description: "Bring your whole self to the conversation. You choose what feels right to share, and your voice does not need to be polished to be worth hearing.",
+  },
+];
 
-  const specialOffers = useHotelDisplayOffers("home_carousel");
-
-  useEffect(() => {
-    setCurrentOffer(0);
-  }, [tenant?.organizationId, specialOffers.length]);
-
-  const offerIcons = { Crown, Utensils, Coffee };
-  const offerColors = {
-    gold: "text-sheraton-gold",
-    green: "text-green-500",
-    purple: "text-purple-500",
-  };
-
-  const specialFeatures = [
-    {
-      title: "Instant Room Access",
-      description: "Skip the front desk with QR code room entry",
-      icon: QrCode,
-      href: "/book",
-      gradient: "from-blue-500 to-purple-600",
-    },
-    {
-      title: "Digital Menu",
-      description: "Order ahead and skip queues - you come first!",
-      icon: Utensils,
-      href: "/menu",
-      gradient: "from-green-500 to-emerald-600",
-    },
-    {
-      title: "Personal Concierge",
-      description: "24/7 AI-powered assistance for special requests",
-      icon: Crown,
-      href: "/concierge",
-      gradient: "from-gold-500 to-yellow-600",
-    },
-    {
-      title: "Loyalty Rewards",
-      description: "Earn points, get special treatment, cash out benefits",
-      icon: Gift,
-      href: "/profile",
-      gradient: "from-pink-500 to-rose-600",
-    },
-  ];
-
-  const specialExperiences = [
-    {
-      title: "Curated Travel",
-      description: "Exclusive local experiences & adventures",
-      icon: MapPin,
-      href: "/travel",
-      image: "🏔️",
-    },
-    {
-      title: "Hotel Events",
-      description: "Browse, book, and share upcoming hotel events",
-      icon: Calendar,
-      href: "/events",
-      image: "🎉",
-    },
-    {
-      title: "Exclusive Boutique",
-      description: "Luxury souvenirs & local artisan crafts",
-      icon: ShoppingBag,
-      href: "/shop",
-      image: "🛍️",
-    },
-    {
-      title: "Special Community",
-      description: "Connect with fellow special guests",
-      icon: Users,
-      href: "/blog",
-      image: "👥",
-    },
-  ];
-
-  const getGreeting = () => {
-    const greetings = {
-      morning: "Good Morning",
-      afternoon: "Good Afternoon",
-      evening: "Good Evening",
-    };
-    return greetings[timeOfDay as keyof typeof greetings] || "Welcome";
-  };
-
-  useEffect(() => {
-    if (specialOffers.length < 2) return;
-    const interval = setInterval(() => {
-      setCurrentOffer((prev) => (prev + 1) % specialOffers.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [specialOffers.length]);
-
-  const activeOffer = specialOffers[currentOffer];
-  const CurrentOfferIcon = activeOffer?.icon_key ? offerIcons[activeOffer.icon_key] : null;
-
-  return (
-    <div className="min-h-screen">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden sheraton-hero-gradient">
-        <div className="absolute inset-0 bg-black/20" />
-        <div className="relative container py-24 lg:py-32">
-          <div className="max-w-4xl mx-auto text-center text-white">
-            <div className="flex items-center justify-center mb-6">
-              <Crown className="h-12 w-12 text-sheraton-gold mr-4" />
-              <Badge className="bg-sheraton-gold text-sheraton-navy text-lg px-4 py-2">
-                You Are Special
-              </Badge>
-            </div>
-
-            <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold mb-6 leading-tight">
-              {getGreeting()},
-              <br />
-              <span className="text-shimmer">{displayName}</span>
-            </h1>
-
-            <p className="text-xl md:text-2xl mb-8 text-white/90 leading-relaxed">
-              Welcome to {hotelName} - where technology meets hospitality
-              to create extraordinary moments that make you feel truly special,
-              every single time.
-            </p>
-
-            <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-              <Link to="/book">
-                <Button
-                  size="lg"
-                  className="sheraton-gradient text-white px-8 py-6 text-lg font-semibold luxury-shadow"
-                >
-                  <Hotel className="mr-2 h-5 w-5" />
-                  Book Your Special Stay
-                </Button>
+const HomePage = ({ displayName = "there" }: HomePageProps) => (
+  <div className="min-h-screen bg-[#f7f5f0] text-[#17212d]">
+    <section className="relative isolate overflow-hidden bg-[#162233] text-white">
+      <div className="absolute -right-24 -top-28 -z-10 h-[30rem] w-[30rem] rounded-full bg-[#b67b55]/20 blur-3xl" />
+      <div className="absolute -bottom-40 -left-20 -z-10 h-[28rem] w-[28rem] rounded-full bg-[#638879]/20 blur-3xl" />
+      <div className="container grid gap-14 py-20 sm:py-24 lg:grid-cols-[1.05fr_.95fr] lg:items-center lg:gap-16 lg:py-28">
+        <div className="max-w-2xl">
+          <Badge className="mb-7 border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-[#f2d6bc] hover:bg-white/10">
+            <AudioLines className="mr-2 h-4 w-4" /> Life Journey Podcast
+          </Badge>
+          <p className="mb-3 text-sm font-medium uppercase tracking-[0.22em] text-white/65">A conversation made personal</p>
+          <h1 className="text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+            Your story. <span className="text-[#e3b895]">Your voice.</span> Your journey.
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-8 text-white/75">
+            Welcome, {displayName}. Life Journey Podcast is a thoughtful space for honest conversations, meaningful stories, and the people behind them.
+          </p>
+          <p className="mt-4 max-w-xl text-base leading-7 text-white/65">
+            You are more than a recording. Your story belongs to you, and sharing it should always be a choice.
+          </p>
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+            <Button asChild size="lg" className="h-12 rounded-full bg-[#e3b895] px-6 text-[#17212d] hover:bg-[#edc9aa]">
+              <Link to="/login?returnTo=%2Fpodcasts">
+                Sign in to continue <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
-              <Link to="/menu">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="glass-effect border-white/30 text-white hover:bg-white/10 px-8 py-6 text-lg"
-                >
-                  <QrCode className="mr-2 h-5 w-5" />
-                  Quick Menu Access
-                </Button>
-              </Link>
-            </div>
+            </Button>
+            <Button asChild size="lg" variant="outline" className="h-12 rounded-full border-white/25 bg-white/5 px-6 text-white hover:bg-white/10 hover:text-white">
+              <a href="#our-values">
+                What matters here <ArrowDown className="ml-2 h-4 w-4" />
+              </a>
+            </Button>
+          </div>
+          <p className="mt-5 text-xs leading-5 text-white/50">A personal listening experience, designed around your story—not public discovery.</p>
+        </div>
 
-            {/* Current Special Offer */}
-            {activeOffer && CurrentOfferIcon && (
-              <div className="glass-effect rounded-2xl p-6 max-w-md mx-auto">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <CurrentOfferIcon className={`h-5 w-5 ${offerColors[activeOffer.icon_color || "gold"]}`} />
-                    <span className="font-semibold">{activeOffer.title}</span>
+        <div className="relative mx-auto w-full max-w-lg">
+          <div className="absolute -inset-5 rounded-[2rem] border border-white/10" />
+          <Card className="relative overflow-hidden rounded-[1.5rem] border-white/10 bg-[#202f40]/90 text-white shadow-2xl shadow-black/20 backdrop-blur">
+            <CardContent className="p-7 sm:p-9">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#e3b895]/15 text-[#e3b895]">
+                    <Mic2 className="h-6 w-6" />
                   </div>
-                  <Badge variant="secondary" className="bg-white/20 text-white">
-                    {activeOffer.badge_text || ""}
-                  </Badge>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#e3b895]">A space for your voice</p>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-tight">Listen without the noise.</h2>
                 </div>
-                <p className="text-sm text-white/80">{activeOffer.description}</p>
+                <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70">
+                  <span className="h-2 w-2 rounded-full bg-[#9ac2a8]" /> Made for meaningful stories
+                </div>
               </div>
-            )}
+              <div aria-hidden="true" className="mt-12 flex h-20 items-center justify-center gap-1.5 overflow-hidden rounded-2xl border border-white/10 bg-[#172434] px-5">
+                {waveform.map((height, index) => (
+                  <span key={index} className="w-1.5 rounded-full bg-gradient-to-t from-[#a36f51] to-[#e3b895] opacity-90" style={{ height: `${height}%` }} />
+                ))}
+              </div>
+              <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-5">
+                <div>
+                  <p className="font-medium">Your story, on your terms</p>
+                  <p className="mt-1 text-sm text-white/55">A little more space to be yourself.</p>
+                </div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e3b895] text-[#17212d]">
+                  <AudioLines className="h-5 w-5" />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <div className="absolute -bottom-5 -left-4 hidden items-center gap-3 rounded-2xl border border-white/10 bg-[#f7f5f0] px-4 py-3 text-[#17212d] shadow-xl sm:flex">
+            <LockKeyhole className="h-5 w-5 text-[#638879]" />
+            <span className="text-sm font-medium">Personal by design</span>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      {/* Special Features Grid */}
-      <section className="py-20 bg-gradient-to-b from-background to-sheraton-cream">
-        <div className="container">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold text-sheraton-navy mb-4">
-              What Makes You Special
-            </h2>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Experience exclusive features designed to make every moment of
-              your stay effortless, personalized, and truly memorable.
+    <section id="our-values" className="scroll-mt-20 px-4 py-20 sm:px-6 lg:py-24">
+      <div className="container max-w-6xl">
+        <div className="mx-auto mb-12 max-w-2xl text-center">
+          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#9b674a]">What should matter in every conversation</p>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Good stories need trust.</h2>
+          <p className="mt-4 text-lg leading-7 text-[#59616a]">We want every guest to feel respected, heard, and free to show up as themselves.</p>
+        </div>
+        <div className="grid gap-5 md:grid-cols-3">
+          {values.map(({ icon: Icon, title, description }) => (
+            <Card key={title} className="h-full rounded-2xl border-[#e8e2d9] bg-white shadow-sm">
+              <CardContent className="p-7">
+                <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-xl bg-[#f3ebe3] text-[#9b674a]">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <h3 className="text-lg font-semibold">{title}</h3>
+                <p className="mt-3 text-sm leading-6 text-[#626a72]">{description}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section className="px-4 pb-20 sm:px-6 lg:pb-24">
+      <div className="container max-w-6xl">
+        <div className="grid gap-10 rounded-[2rem] bg-[#e9e2d8] p-7 sm:p-10 lg:grid-cols-[.8fr_1.2fr] lg:items-center lg:p-14">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#9b674a]">A personal listening experience</p>
+            <h2 className="mt-4 text-3xl font-semibold leading-tight tracking-tight">A story is not just content. It belongs to someone.</h2>
+          </div>
+          <div className="space-y-4 text-[#4e5861]">
+            <p className="leading-7">Our aim is to respect your authorship: taking part in a conversation does not, by itself, transfer copyright in your original contributions.</p>
+            <p className="leading-7">Any broader permission to publish or distribute an interview should be discussed separately. Share at your own pace, and only what feels right to you.</p>
+            <p className="flex items-start gap-3 pt-2 text-sm font-medium text-[#263544]">
+              <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[#638879]" />
+              Our intended model is personal listening, with clear permission before sharing your story more widely.
             </p>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {specialFeatures.map((feature, index) => (
-              <Link key={index} to={feature.href}>
-                <Card className="group transition-shadow duration-300 luxury-shadow hover:shadow-2xl border-0 overflow-hidden">
-                  <div className={`h-2 bg-gradient-to-r ${feature.gradient}`} />
-                  <CardHeader className="text-center">
-                    <div
-                      className={`w-16 h-16 mx-auto rounded-full bg-gradient-to-r ${feature.gradient} flex items-center justify-center mb-4`}
-                    >
-                      <feature.icon className="h-8 w-8 text-white" />
-                    </div>
-                    <CardTitle className="text-sheraton-navy">
-                      {feature.title}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-center text-muted-foreground">
-                      {feature.description}
-                    </p>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      {/* Special Experiences */}
-      <section className="py-20">
-        <div className="container">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold text-sheraton-navy mb-4">
-              Discover Special Experiences
-            </h2>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Beyond accommodation - explore curated experiences that create
-              lasting memories and connections.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {specialExperiences.map((experience, index) => (
-              <Link key={index} to={experience.href}>
-                <Card className="group transition-shadow duration-300 luxury-shadow hover:shadow-2xl border-0 overflow-hidden">
-                  <CardHeader className="text-center">
-                    <div className="text-6xl mb-4">
-                      {experience.image}
-                    </div>
-                    <CardTitle className="text-sheraton-navy flex items-center justify-center gap-2">
-                      <experience.icon className="h-5 w-5 text-sheraton-gold" />
-                      {experience.title}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-center text-muted-foreground">
-                      {experience.description}
-                    </p>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
+    <footer className="border-t border-[#e6dfd6] bg-[#f7f5f0] px-4 py-8 sm:px-6">
+      <div className="container flex flex-col gap-4 text-sm text-[#626a72] sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 font-semibold text-[#17212d]">
+          <AudioLines className="h-5 w-5 text-[#9b674a]" /> Life Journey Podcast
         </div>
-      </section>
-
-      {/* Live Updates & Notifications */}
-      <section className="py-20 bg-sheraton-cream">
-        <div className="container">
-          <div className="max-w-4xl mx-auto">
-            <div className="text-center mb-12">
-              <h2 className="text-3xl md:text-4xl font-bold text-sheraton-navy mb-4">
-                Stay Connected, Stay Special
-              </h2>
-              <p className="text-lg text-muted-foreground">
-                Real-time updates and personalized notifications keep you in the
-                loop for all special moments and exclusive offers.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card className="text-center p-6 border-sheraton-gold border-2">
-                <Bell className="h-12 w-12 text-sheraton-gold mx-auto mb-4" />
-                <h3 className="font-semibold text-sheraton-navy mb-2">
-                  Smart Notifications
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Get timely alerts for meals, events, and special offers
-                </p>
-              </Card>
-
-              <Card className="text-center p-6 border-sheraton-gold border-2">
-                <Zap className="h-12 w-12 text-sheraton-gold mx-auto mb-4" />
-                <h3 className="font-semibold text-sheraton-navy mb-2">
-                  Instant Booking
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Skip queues and get priority access to everything
-                </p>
-              </Card>
-
-              <Card className="text-center p-6 border-sheraton-gold border-2">
-                <Heart className="h-12 w-12 text-sheraton-gold mx-auto mb-4" />
-                <h3 className="font-semibold text-sheraton-navy mb-2">
-                  Personal Touch
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Customized experiences based on your preferences
-                </p>
-              </Card>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Trust & Excellence */}
-      <section className="py-20">
-        <div className="container">
-          <div className="max-w-6xl mx-auto">
-            <div className="text-center mb-12">
-              <h2 className="text-3xl md:text-4xl font-bold text-sheraton-navy mb-4">
-                Why {hotelName}?
-              </h2>
-              <p className="text-lg text-muted-foreground">
-                Experience the perfect blend of luxury, technology, and
-                personalized service
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-              {tenant?.hotelClassification && (
-                <div className="space-y-2">
-                  <div className="w-16 h-16 mx-auto rounded-full sheraton-gradient flex items-center justify-center">
-                    <Award className="h-8 w-8 text-white" />
-                  </div>
-                  <h3 className="font-semibold text-sheraton-navy">
-                    {tenant.hotelClassification}-Star Luxury
-                  </h3>
-                  <p className="text-sm text-muted-foreground">
-                    Uncompromising quality
-                  </p>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="w-16 h-16 mx-auto rounded-full sheraton-gradient flex items-center justify-center">
-                  <Shield className="h-8 w-8 text-white" />
-                </div>
-                <h3 className="font-semibold text-sheraton-navy">
-                  Secure & Private
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Your data protected
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div className="w-16 h-16 mx-auto rounded-full sheraton-gradient flex items-center justify-center">
-                  <Clock className="h-8 w-8 text-white" />
-                </div>
-                <h3 className="font-semibold text-sheraton-navy">
-                  24/7 Service
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Always here for you
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div className="w-16 h-16 mx-auto rounded-full sheraton-gradient flex items-center justify-center">
-                  <Sparkles className="h-8 w-8 text-white" />
-                </div>
-                <h3 className="font-semibold text-sheraton-navy">
-                  Special Status
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  You deserve the best
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Guest Services Support Section */}
-      <section className="border-t border-orange-200 bg-orange-50 py-12 dark:border-orange-800 dark:bg-orange-950/30">
-        <div className="container">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-2xl font-bold text-sheraton-navy mb-2">
-                Experience an Issue?
-              </h3>
-              <p className="text-muted-foreground">
-                We're here to help. Report any issue and our team will address it immediately.
-              </p>
-            </div>
-            <GuestComplaintForm triggerButtonText="Report an Issue" />
-          </div>
-        </div>
-      </section>
-
-      {/* Call to Action */}
-      <section className="py-20 sheraton-gradient">
-        <div className="container text-center">
-          <div className="max-w-3xl mx-auto text-white">
-            <Crown className="h-16 w-16 mx-auto mb-6 text-white" />
-            <h2 className="text-3xl md:text-4xl font-bold mb-6">
-              Ready to Feel Special?
-            </h2>
-            <p className="text-xl mb-8 text-white/90">
-              Join our community of special guests and discover what makes every
-              stay an extraordinary experience. Your journey to feeling truly
-              special starts now.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-              <Link to="/profile">
-                <Button
-                  size="lg"
-                  className="bg-white text-sheraton-navy hover:bg-white/90 dark:text-sheraton-navy px-8 py-6 text-lg font-semibold"
-                >
-                  <Crown className="mr-2 h-5 w-5" />
-                  Create Your Special Account
-                </Button>
-              </Link>
-              <Link to="/book">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="border-white text-white hover:bg-white/10 px-8 py-6 text-lg"
-                >
-                  <Hotel className="mr-2 h-5 w-5" />
-                  Book Now
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-};
+        <p>Your voice matters. Your story stays yours.</p>
+        <nav aria-label="Legal" className="flex gap-5">
+          <Link to="/privacy" className="transition-colors hover:text-[#17212d]">Privacy</Link>
+          <Link to="/terms" className="transition-colors hover:text-[#17212d]">Terms</Link>
+        </nav>
+      </div>
+    </footer>
+  </div>
+);
 
 export default HomePage;

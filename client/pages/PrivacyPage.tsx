@@ -105,7 +105,10 @@ const PrivacyPage = ({ audience }: { audience: PrivacyAudience }) => {
                     <li><strong>Worker and supplier profiles:</strong> service type, specialty, languages, experience, supplier records, teams, tenders, bids, contracts, milestones, and reviews.</li>
                   </>
                 ) : (
-                  <li><strong>Hotel services:</strong> guest and attendee names, contact details, room or delivery details, stay dates, guest counts, room preferences, special requests, event or spa bookings, and complaints.</li>
+                  <>
+                    <li><strong>Hotel services:</strong> guest and attendee names, contact details, room or delivery details, stay dates, guest counts, room preferences, special requests, event or spa bookings, and complaints.</li>
+                    <li><strong>Life Journey Podcast:</strong> audio or video recordings, episode details, assigned guest accounts, and playback requests for conversations shared with you.</li>
+                  </>
                 )}
                 <li><strong>Transactions and accounting:</strong> booking and order totals, currencies, payment status and references, invoice and tax details, payouts, and related accounting records.</li>
                 <li><strong>Communications and content:</strong> messages, support requests, newsletter preferences, and files, photos, videos, voice notes, and attachments you submit.</li>
@@ -128,7 +131,7 @@ const PrivacyPage = ({ audience }: { audience: PrivacyAudience }) => {
                   ? "Information is used to create and administer accounts; authenticate users; manage organization details and team access; create, assign, and review tasks, tenders, and selections; manage bookings, orders, and communications with guests and suppliers; maintain payment, invoice, tax, payout, and accounting records; publish and maintain approved hotel content; prevent misuse; secure and troubleshoot the platform; and meet applicable legal or accounting obligations."
                   : isStaff
                   ? "Information is used to create and administer accounts; authenticate users; assign, manage, and record tasks, complaints, and service requests; record work progress and evidence; manage communications between staff, guests, hotel teams, and organizations; manage tenders, bids, contracts, and milestones; maintain payment, invoice, tax, payout, and accounting records; prevent misuse; secure and troubleshoot the platform; and meet applicable legal or accounting obligations."
-                  : "Information is used to create and administer accounts; authenticate users; personalize the hotel experience; process bookings, orders, events, and service requests; manage communications between guests and the hotel; maintain payment, invoice, tax, and accounting records; administer loyalty or referral features; send requested service and subscription communications; prevent misuse; secure and troubleshoot the platform; and meet applicable legal or accounting obligations."}
+                  : "Information is used to create and administer accounts; authenticate users; personalize the hotel experience; process bookings, orders, events, and service requests; make Life Journey Podcast conversations available to the accounts assigned to them; manage communications between guests and the hotel; maintain payment, invoice, tax, and accounting records; administer loyalty or referral features; send requested service and subscription communications; prevent misuse; secure and troubleshoot the platform; and meet applicable legal or accounting obligations."}
               </p>
               <p className="leading-7 text-slate-700 dark:text-slate-300">The exact purposes for a particular record depend on the feature and the organization providing it.</p>
             </section>
@@ -156,7 +159,10 @@ const PrivacyPage = ({ audience }: { audience: PrivacyAudience }) => {
               ) : isStaff ? (
                 <p className="leading-7 text-slate-700 dark:text-slate-300">Task, complaint, and service-request records may be visible to the hotel’s management and to the people assigned to or responsible for the work. Worker and supplier profile content may be visible to other users or the public depending on feature settings and your publication choices. Information submitted in tenders, bids, or contracts may be visible to the parties involved in them.</p>
               ) : (
-                <p className="leading-7 text-slate-700 dark:text-slate-300">Some profile, directory, portfolio, event, review, or community content may be visible to other users or the public depending on feature settings and your publication choices. Information submitted to bookings, orders, complaints, tasks, or business workflows may be visible to the hotel or organization and people who need it to respond or perform the work.</p>
+                <>
+                  <p className="leading-7 text-slate-700 dark:text-slate-300">Some profile, directory, portfolio, event, review, or community content may be visible to other users or the public depending on feature settings and your publication choices. Information submitted to bookings, orders, complaints, tasks, or business workflows may be visible to the hotel or organization and people who need it to respond or perform the work.</p>
+                  <p className="leading-7 text-slate-700 dark:text-slate-300">Life Journey Podcast recordings are made available through the personal library only to accounts assigned to the published conversation. The library does not expose a public episode feed or guest directory. Playback links and signed Mux tokens are time-limited; no online service can prevent a recipient from recording or re-sharing media after playback.</p>
+                </>
               )}
               <p className="leading-7 text-slate-700 dark:text-slate-300">Files attached to certain workflows may use links accessible to people who have the link. Consider this before uploading confidential material and review any visibility settings before publishing.</p>
             </section>
