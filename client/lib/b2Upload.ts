@@ -106,6 +106,43 @@ export async function uploadToB2(
  * @param userId - The user ID
  * @returns The Mux asset data or error
  */
+export type PodcastUpload = { attachmentId: string; originalName: string; fileType: "audio" | "video" | "image"; muxStatus?: string };
+
+export async function uploadLifeJourneyFile(file: File, fileType: PodcastUpload["fileType"]): Promise<{ upload?: PodcastUpload; error?: string }> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) return { error: "Please sign in to continue." };
+    const headers = {
+      Authorization: `Bearer ${session.access_token}`,
+      apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+      "Content-Type": "application/json",
+    };
+    const prepareResponse = await fetch("https://us-central1-speshio.cloudfunctions.net/createLifeJourneyPodcastUploadUrl", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ fileName: file.name, fileSize: file.size, mimeType: file.type, fileType }),
+    });
+    const prepared = await prepareResponse.json() as { uploadId?: string; uploadUrl?: string; error?: string };
+    if (!prepareResponse.ok || !prepared.uploadId || !prepared.uploadUrl) throw new Error(prepared.error || "Private upload could not be prepared.");
+    const uploadResponse = await fetch(prepared.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+    if (!uploadResponse.ok) throw new Error("The private file could not be uploaded to storage.");
+    const completeResponse = await fetch("https://us-central1-speshio.cloudfunctions.net/completeLifeJourneyPodcastUpload", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ uploadId: prepared.uploadId }),
+    });
+    const completed = await completeResponse.json() as { attachmentId?: string; fileName?: string; fileType?: PodcastUpload["fileType"]; muxStatus?: string; error?: string };
+    if (!completeResponse.ok || !completed.attachmentId || !completed.fileType) throw new Error(completed.error || "Private upload could not be finalized.");
+    return { upload: { attachmentId: completed.attachmentId, originalName: completed.fileName || file.name, fileType: completed.fileType, muxStatus: completed.muxStatus } };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Private upload failed." };
+  }
+}
+
 async function processVideoWithMux(
   filename: string,
   userId: string
@@ -147,7 +184,7 @@ export async function uploadFileWithMetadata(
   folderPath: string,
   userId: string,
   isPublic = true
-): Promise<{ attachmentId: string | null; publicUrl: string; error: string | null }> {
+): Promise<{ attachmentId: string | null; publicUrl: string; error: string | null; muxProcessingError?: string }> {
   try {
     // Step 1: Upload file to B2
     const uploadResult = await uploadToB2(file, folderPath, !isPublic);
@@ -196,18 +233,17 @@ export async function uploadFileWithMetadata(
       };
     }
 
-    // Step 4: If it's a video, trigger Mux processing
+    let muxProcessingError: string | undefined;
     if (fileType === 'video' && attachmentData?.id) {
       const muxResult = await processVideoWithMux(uploadResult.filename, userId);
-      if (muxResult.error) {
-        // Don't fail the upload - the attachment is still created and can be played from B2
-      }
+      muxProcessingError = muxResult.error;
     }
 
     return {
       attachmentId: attachmentData?.id || null,
       publicUrl: uploadResult.publicUrl,
       error: null,
+      muxProcessingError,
     };
   } catch (err) {
     return {

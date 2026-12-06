@@ -8,6 +8,7 @@ import ServicesHomePage from "./pages/ServicesHomePage";
 import HomePage from "./pages/HomePage";
 import LifeJourneyLibraryPage from "./pages/LifeJourneyLibraryPage";
 import LifeJourneyManagePage from "./pages/LifeJourneyManagePage";
+import LifeJourneyInvitePage from "./pages/LifeJourneyInvitePage";
 import { supabase, useSupabaseAuth } from "./lib/supabase";
 import { RewardsPointsProvider } from "./lib/rewardsPointsContext";
 import {
@@ -272,6 +273,7 @@ function AppShell() {
             <Route path="/profile" element={<RoleAwareProfilePage />} />
             <Route path="/podcasts" element={<LifeJourneyLibraryPage />} />
             <Route path="/podcast/manage" element={<LifeJourneyManagePage />} />
+            <Route path="/podcast/accept" element={<LifeJourneyInvitePage />} />
             <Route path="/staff" element={<StaffPortalPage />} />
             <Route path="/management" element={<ManagementPage />} />
             <Route path="/platform/hotels" element={<PlatformHotelsPage />} />

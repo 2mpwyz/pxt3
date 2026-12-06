@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Archive, AudioLines, Check, LockKeyhole, Plus, Upload, Users, Video } from "lucide-react";
+import { Archive, AudioLines, Check, LockKeyhole, Mail, Plus, Upload, Users, Video } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
-import { useFileUpload } from "../hooks/useFileUpload";
+import { uploadLifeJourneyFile } from "../lib/b2Upload";
 import { supabase } from "../lib/supabase";
 
 type Episode = {
@@ -15,13 +15,16 @@ type Episode = {
   description: string | null;
   media_type: "audio" | "video";
   media_attachment_id: string;
-  thumbnail_url: string | null;
+  thumbnail_attachment_id: string | null;
+  thumbnail_attachment_id?: string | null;
   status: "draft" | "published" | "archived";
   published_at: string | null;
   created_at: string;
   privatePlaybackReady?: boolean;
+  muxStatus?: string | null;
 };
-type Guest = { user_id: string; email: string; first_name: string | null; last_name: string | null };
+type Guest = { user_id: string; email: string; first_name: string | null; last_name: string | null; invitation_id: string };
+type PendingInvitation = { id: string; invitee_email: string; expires_at: string };
 type Assignment = { id: string; episode_id: string; guest_user_id: string; revoked_at: string | null };
 
 const getHeaders = async () => {
@@ -32,17 +35,20 @@ const getHeaders = async () => {
 
 const LifeJourneyManagePage = () => {
   const navigate = useNavigate();
-  const { uploadFile, isUploading } = useFileUpload();
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const thumbnailInputRef = useRef<HTMLInputElement>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [guests, setGuests] = useState<Guest[]>([]);
+  const [invitations, setInvitations] = useState<PendingInvitation[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [mediaAttachmentId, setMediaAttachmentId] = useState("");
   const [mediaName, setMediaName] = useState("");
-  const [thumbnailUrl, setThumbnailUrl] = useState("");
+  const [thumbnailAttachmentId, setThumbnailAttachmentId] = useState("");
+  const [thumbnailName, setThumbnailName] = useState("");
+  const [isUploading, setIsUploading] = useState(false);
   const [rightsAttested, setRightsAttested] = useState(false);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState("");
   const [selectedGuestId, setSelectedGuestId] = useState("");
@@ -70,11 +76,16 @@ const LifeJourneyManagePage = () => {
         return;
       }
       if (!episodeResponse.ok || !guestResponse.ok) throw new Error("Studio data could not be loaded.");
-      const episodeData = await episodeResponse.json() as { episodes: Episode[]; assignments: Assignment[]; privatePlaybackEpisodeIds: string[] };
-      const guestData = await guestResponse.json() as { guests: Guest[] };
-      setEpisodes(episodeData.episodes.map((episode) => ({ ...episode, privatePlaybackReady: episodeData.privatePlaybackEpisodeIds.includes(episode.id) })));
+      const episodeData = await episodeResponse.json() as { episodes: Episode[]; assignments: Assignment[]; privatePlaybackEpisodeIds: string[]; videoStatuses: Record<string, string | null> };
+      const guestData = await guestResponse.json() as { guests: Guest[]; invitations: PendingInvitation[] };
+      setEpisodes(episodeData.episodes.map((episode) => ({
+        ...episode,
+        privatePlaybackReady: episodeData.privatePlaybackEpisodeIds.includes(episode.id),
+        muxStatus: episodeData.videoStatuses[episode.id] ?? null,
+      })));
       setAssignments(episodeData.assignments);
       setGuests(guestData.guests);
+      setInvitations(guestData.invitations);
       if (!selectedEpisodeId && episodeData.episodes[0]) setSelectedEpisodeId(episodeData.episodes[0].id);
       if (!selectedGuestId && guestData.guests[0]) setSelectedGuestId(guestData.guests[0].user_id);
     } catch (loadError) {
@@ -94,14 +105,21 @@ const LifeJourneyManagePage = () => {
     }
     setError("");
     setNotice("");
-    const uploaded = await uploadFile(file, "life-journey-podcast", false);
-    if (!uploaded) {
-      setError("The media upload failed. Please try again.");
-      return;
+    setIsUploading(true);
+    try {
+      const fileType = file.type.startsWith("video/") ? "video" : "audio";
+      const result = await uploadLifeJourneyFile(file, fileType);
+      if (!result.upload) throw new Error(result.error || "The private media upload failed.");
+      setMediaAttachmentId(result.upload.attachmentId);
+      setMediaName(result.upload.originalName);
+      setNotice(fileType === "video"
+        ? "Video uploaded. Mux processing may take a moment before playback is ready."
+        : "Private audio upload is ready to attach to an episode.");
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "The media upload failed. Please try again.");
+    } finally {
+      setIsUploading(false);
     }
-    setMediaAttachmentId(uploaded.attachmentId);
-    setMediaName(uploaded.originalName);
-    setNotice(file.type.startsWith("video/") ? "Video uploaded. Mux processing may take a moment before playback is ready." : "Private audio upload is ready to attach to an episode.");
   };
 
   const uploadThumbnail = async (file?: File) => {
@@ -111,12 +129,17 @@ const LifeJourneyManagePage = () => {
       return;
     }
     setError("");
-    const uploaded = await uploadFile(file, "life-journey-thumbnails");
-    if (!uploaded) {
-      setError("The thumbnail upload failed. Please try again.");
-      return;
+    setIsUploading(true);
+    try {
+      const result = await uploadLifeJourneyFile(file, "image");
+      if (!result.upload) throw new Error(result.error || "The private thumbnail upload failed.");
+      setThumbnailAttachmentId(result.upload.attachmentId);
+      setThumbnailName(result.upload.originalName);
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "The thumbnail upload failed. Please try again.");
+    } finally {
+      setIsUploading(false);
     }
-    setThumbnailUrl(uploaded.publicUrl);
   };
 
   const createEpisode = async (event: React.FormEvent) => {
@@ -133,7 +156,7 @@ const LifeJourneyManagePage = () => {
       const response = await fetch("/api/life-journey/manage/episodes", {
         method: "POST",
         headers,
-        body: JSON.stringify({ title, description, mediaAttachmentId, thumbnailUrl: thumbnailUrl || null, rightsAttested }),
+        body: JSON.stringify({ title, description, mediaAttachmentId, thumbnailAttachmentId: thumbnailAttachmentId || null, rightsAttested }),
       });
       const result = await response.json() as { episode?: Episode; error?: string };
       if (!response.ok || !result.episode) throw new Error(result.error || "Episode could not be saved.");
@@ -141,12 +164,57 @@ const LifeJourneyManagePage = () => {
       setDescription("");
       setMediaAttachmentId("");
       setMediaName("");
-      setThumbnailUrl("");
+      setThumbnailAttachmentId("");
+      setThumbnailName("");
       setRightsAttested(false);
-      setNotice("Draft saved. Assign it to a guest, then publish when it is ready.");
+      setNotice(result.episode.media_type === "video"
+        ? "Draft saved. Mux is processing the video; private playback will be prepared when it is ready."
+        : "Draft saved. Assign it to a guest, then publish when it is ready.");
       await refresh();
+      if (result.episode.media_type === "video") await prepareVideoPlayback(result.episode);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Episode could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inviteGuest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const headers = await getHeaders();
+      const response = await fetch("/api/life-journey/manage/invitations", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ email: inviteEmail }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Invitation could not be sent.");
+      setInviteEmail("");
+      setNotice("Invitation email sent. Guest access begins after the invitee completes account setup.");
+      await refresh();
+    } catch (inviteError) {
+      setError(inviteError instanceof Error ? inviteError.message : "Invitation could not be sent.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeInvitation = async (invitationId: string) => {
+    setError("");
+    setBusy(true);
+    try {
+      const headers = await getHeaders();
+      const response = await fetch(`/api/life-journey/manage/invitations/${invitationId}`, { method: "DELETE", headers });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Invitation could not be revoked.");
+      setNotice("Invitation revoked.");
+      await refresh();
+    } catch (revokeError) {
+      setError(revokeError instanceof Error ? revokeError.message : "Invitation could not be revoked.");
     } finally {
       setBusy(false);
     }
@@ -189,7 +257,9 @@ const LifeJourneyManagePage = () => {
       const result = await response.json() as { status?: string; error?: string };
       if (response.status === 409) throw new Error("Mux is still processing this video. Try again shortly.");
       if (!response.ok) throw new Error(result.error || "Private playback could not be prepared.");
-      setNotice("Signed private playback is ready for this video.");
+      setNotice(result.status === "ready"
+        ? "Private playback is ready for this video."
+        : "Private playback is secured. Mux is still processing; publishing will be available when it is ready.");
       await refresh();
     } catch (prepareError) {
       setError(prepareError instanceof Error ? prepareError.message : "Private playback could not be prepared.");
@@ -284,7 +354,7 @@ const LifeJourneyManagePage = () => {
                   <span className="text-sm font-medium">Thumbnail <span className="font-normal text-[#858b90]">(optional)</span></span>
                   <input ref={thumbnailInputRef} type="file" accept="image/*" className="sr-only" onChange={(event) => { void uploadThumbnail(event.target.files?.[0]); event.currentTarget.value = ""; }} />
                   <Button type="button" variant="outline" className="w-full justify-start" disabled={isUploading} onClick={() => thumbnailInputRef.current?.click()}>
-                    <Upload className="mr-2 h-4 w-4" /> {thumbnailUrl ? "Thumbnail uploaded" : "Choose thumbnail"}
+                    <Upload className="mr-2 h-4 w-4" /> {thumbnailName || "Choose private thumbnail"}
                   </Button>
                 </div>
                 <Button type="submit" className="w-full rounded-full bg-[#162233] hover:bg-[#26384c]" disabled={busy || isUploading || !mediaAttachmentId || !rightsAttested}>Save draft</Button>
@@ -293,6 +363,26 @@ const LifeJourneyManagePage = () => {
           </Card>
 
           <div className="space-y-7">
+            <Card className="rounded-2xl border-[#e8e2d9] bg-white shadow-sm">
+              <CardContent className="p-6 sm:p-8">
+                <div className="mb-5 flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eaf0eb] text-[#638879]"><Mail className="h-5 w-5" /></span>
+                  <div><h2 className="font-semibold">Invite a guest</h2><p className="text-sm text-[#737a80]">Only invited accounts can receive conversations.</p></div>
+                </div>
+                <form className="flex flex-col gap-3 sm:flex-row" onSubmit={inviteGuest}>
+                  <label className="sr-only" htmlFor="podcast-invite-email">Guest email address</label>
+                  <Input id="podcast-invite-email" required type="email" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="guest@example.com" />
+                  <Button type="submit" disabled={busy || !inviteEmail.trim()}>Send invite</Button>
+                </form>
+                {invitations.length > 0 && <div className="mt-4 space-y-2 border-t border-[#eee8df] pt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#737a80]">Pending invitations</p>
+                  {invitations.map((invitation) => <div key={invitation.id} className="flex items-center justify-between gap-3 rounded-lg bg-[#f7f5f0] px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate">{invitation.invitee_email}</span>
+                    <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void revokeInvitation(invitation.id)}>Revoke</Button>
+                  </div>)}
+                </div>}
+              </CardContent>
+            </Card>
             <Card className="rounded-2xl border-[#e8e2d9] bg-white shadow-sm">
               <CardContent className="p-6 sm:p-8">
                 <div className="mb-5 flex items-center gap-3">
@@ -340,14 +430,14 @@ const LifeJourneyManagePage = () => {
                     <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f3ebe3] text-[#9b674a]">{episode.media_type === "audio" ? <AudioLines className="h-5 w-5" /> : <Video className="h-5 w-5" />}</span>
-                        <div className="min-w-0"><p className="truncate font-medium">{episode.title}</p><p className="mt-1 text-xs text-[#737a80]">{assignments.filter((item) => item.episode_id === episode.id && !item.revoked_at).length} guest assignments</p></div>
+                        <div className="min-w-0"><p className="truncate font-medium">{episode.title}</p><p className="mt-1 text-xs text-[#737a80]">{assignments.filter((item) => item.episode_id === episode.id && !item.revoked_at).length} guest assignments</p>{episode.media_type === "video" && episode.status === "draft" && <p className="mt-1 text-xs text-[#737a80]" role="status">Mux: {episode.muxStatus || "waiting for processing"}</p>}</div>
                       </div>
                       <div className="flex items-center gap-3">
                         <Badge className={episode.status === "published" ? "bg-[#eaf0eb] text-[#42684d] hover:bg-[#eaf0eb]" : "bg-[#f2eee8] text-[#77513d] hover:bg-[#f2eee8]"}>{episode.status}</Badge>
                         {episode.status === "draft" ? (
                           <>
                             {episode.media_type === "video" && !episode.privatePlaybackReady && <Button type="button" variant="outline" size="sm" disabled={busy || preparingEpisodeId === episode.id} onClick={() => void prepareVideoPlayback(episode)}>{preparingEpisodeId === episode.id ? "Preparing…" : "Prepare private video"}</Button>}
-                            <Button type="button" size="sm" disabled={busy || !assignments.some((item) => item.episode_id === episode.id && !item.revoked_at) || (episode.media_type === "video" && !episode.privatePlaybackReady)} onClick={() => void changeStatus(episode, "published")}><Check className="mr-1 h-4 w-4" /> Publish</Button>
+                            <Button type="button" size="sm" disabled={busy || !assignments.some((item) => item.episode_id === episode.id && !item.revoked_at) || (episode.media_type === "video" && (!episode.privatePlaybackReady || episode.muxStatus !== "ready"))} onClick={() => void changeStatus(episode, "published")}><Check className="mr-1 h-4 w-4" /> Publish</Button>
                           </>
                         ) : episode.status === "published" ? (
                           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void changeStatus(episode, "archived")}><Archive className="mr-1 h-4 w-4" /> Archive</Button>

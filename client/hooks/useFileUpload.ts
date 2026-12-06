@@ -18,6 +18,7 @@ export interface UploadedFile {
   fileSize: number;
   mimeType: string;
   fileType: 'image' | 'video' | 'file' | 'audio';
+  muxProcessingError?: string;
 }
 
 /**
@@ -109,6 +110,7 @@ export function useFileUpload() {
           fileSize: attachmentData.file_size,
           mimeType: attachmentData.mime_type,
           fileType: attachmentData.file_type,
+          muxProcessingError: result.muxProcessingError,
         };
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Upload failed';

@@ -27,12 +27,15 @@ import {
 } from "./routes/hotelBookings.js";
 import { createMenuOrder } from "./routes/menuOrders.js";
 import {
+  acceptLifeJourneyGuestInvitation,
   assignLifeJourneyEpisode,
   createLifeJourneyEpisode,
+  createLifeJourneyGuestInvitation,
   getLifeJourneyAdminEpisodes,
   getLifeJourneyAdminGuests,
   getLifeJourneyEpisodes,
   revokeLifeJourneyAssignment,
+  revokeLifeJourneyGuestInvitation,
   updateLifeJourneyEpisode,
 } from "./routes/lifeJourneyPodcast.js";
 import { submitHotelNewsletter } from "./routes/hotelNewsletter.js";
@@ -137,6 +140,9 @@ export function createServer() {
   app.post("/api/life-journey/manage/episodes", createLifeJourneyEpisode);
   app.patch("/api/life-journey/manage/episodes/:episodeId", updateLifeJourneyEpisode);
   app.get("/api/life-journey/manage/guests", getLifeJourneyAdminGuests);
+  app.post("/api/life-journey/manage/invitations", createLifeJourneyGuestInvitation);
+  app.post("/api/life-journey/invitations/accept", acceptLifeJourneyGuestInvitation);
+  app.delete("/api/life-journey/manage/invitations/:invitationId", revokeLifeJourneyGuestInvitation);
   app.post("/api/life-journey/manage/assignments", assignLifeJourneyEpisode);
   app.delete("/api/life-journey/manage/assignments/:assignmentId", revokeLifeJourneyAssignment);
   app.post("/api/hotel-menu-availability", requestHotelMenuAvailability);
