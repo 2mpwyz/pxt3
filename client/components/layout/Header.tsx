@@ -271,10 +271,10 @@ const Header = () => {
           description: "A space for meaningful stories",
         },
         {
-          title: "Guest sign in",
-          href: "/login",
+          title: "My conversations",
+          href: "/podcasts",
           icon: User,
-          description: "Continue to your personal experience",
+          description: "Listen to conversations shared with you",
         },
       ],
     },
@@ -657,7 +657,7 @@ const Header = () => {
               </div>
             )}
             {!session && (
-              <Link to="/login">
+              <Link to="/login?returnTo=%2Fpodcasts">
                 <Button variant="ghost" size="sm" className="text-xs">
                   <User className="mr-1 h-4 w-4" />
                   Sign in
@@ -688,12 +688,12 @@ const Header = () => {
               <PopoverContent className="w-52" align="end">
                 <div className="space-y-2">
                   <Link
-                    to="/profile"
+                    to={isGuest ? "/podcasts" : "/profile"}
                     className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
                     onClick={() => setIsAccountOpen(false)}
                   >
                     <User className="h-4 w-4" />
-                    My Account
+                    {isGuest ? "My conversations" : "My Account"}
                   </Link>
                   {!isGuest && (
                     <Link
@@ -703,6 +703,16 @@ const Header = () => {
                     >
                       <Briefcase className="h-4 w-4" />
                       Staff Portal
+                    </Link>
+                  )}
+                  {isPlatformAdmin && (
+                    <Link
+                      to="/podcast/manage"
+                      className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-accent"
+                      onClick={() => setIsAccountOpen(false)}
+                    >
+                      <AudioLines className="h-4 w-4" />
+                      Podcast studio
                     </Link>
                   )}
                   {isPlatformAdmin && (

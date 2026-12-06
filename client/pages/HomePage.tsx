@@ -50,7 +50,7 @@ const HomePage = ({ displayName = "there" }: HomePageProps) => (
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
             <Button asChild size="lg" className="h-12 rounded-full bg-[#e3b895] px-6 text-[#17212d] hover:bg-[#edc9aa]">
-              <Link to="/login">
+              <Link to="/login?returnTo=%2Fpodcasts">
                 Sign in to continue <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>

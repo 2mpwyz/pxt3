@@ -26,6 +26,15 @@ import {
   verifyHotelBookingPayment,
 } from "./routes/hotelBookings.js";
 import { createMenuOrder } from "./routes/menuOrders.js";
+import {
+  assignLifeJourneyEpisode,
+  createLifeJourneyEpisode,
+  getLifeJourneyAdminEpisodes,
+  getLifeJourneyAdminGuests,
+  getLifeJourneyEpisodes,
+  revokeLifeJourneyAssignment,
+  updateLifeJourneyEpisode,
+} from "./routes/lifeJourneyPodcast.js";
 import { submitHotelNewsletter } from "./routes/hotelNewsletter.js";
 import {
   cancelHotelSpaPayment,
@@ -123,6 +132,13 @@ export function createServer() {
   app.delete("/api/hotel-display-offers/manage/:offerId", deleteHotelDisplayOffer);
   app.get("/api/hotel-menu-items", getPublicMenuItems);
   app.get("/api/hotel-menu-video/:attachmentId", getPublicMenuVideo);
+  app.get("/api/life-journey/episodes", getLifeJourneyEpisodes);
+  app.get("/api/life-journey/manage/episodes", getLifeJourneyAdminEpisodes);
+  app.post("/api/life-journey/manage/episodes", createLifeJourneyEpisode);
+  app.patch("/api/life-journey/manage/episodes/:episodeId", updateLifeJourneyEpisode);
+  app.get("/api/life-journey/manage/guests", getLifeJourneyAdminGuests);
+  app.post("/api/life-journey/manage/assignments", assignLifeJourneyEpisode);
+  app.delete("/api/life-journey/manage/assignments/:assignmentId", revokeLifeJourneyAssignment);
   app.post("/api/hotel-menu-availability", requestHotelMenuAvailability);
   app.get("/api/hotel-events", getPublicSpecialEvents);
   app.post("/api/hotel-worker-binding", bindWorkerToHotelTenant);

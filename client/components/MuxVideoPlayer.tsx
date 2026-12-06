@@ -27,6 +27,7 @@ interface MuxVideoPlayerProps {
   attachmentId?: string;
   filename?: string;
   initialPlaybackId?: string;
+  playbackToken?: string;
   initialAspectRatio?: number;
   initialVideoStatus?: string;
   controlsMode?: "default" | "minimal";
@@ -40,6 +41,7 @@ export const MuxVideoPlayer: React.FC<MuxVideoPlayerProps> = ({
   attachmentId,
   filename,
   initialPlaybackId,
+  playbackToken,
   initialAspectRatio,
   initialVideoStatus,
   controlsMode = "default",
@@ -328,6 +330,7 @@ export const MuxVideoPlayer: React.FC<MuxVideoPlayerProps> = ({
           <MuxPlayer
             ref={muxPlayerRef}
             playbackId={playbackId}
+            tokens={playbackToken ? { playback: playbackToken } : undefined}
             streamType="on-demand"
             onLoadedMetadata={(event) => {
               const video = event.currentTarget as typeof event.currentTarget & { videoWidth: number; videoHeight: number; muted: boolean; volume: number; duration: number };
