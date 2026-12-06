@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import Header from "./components/layout/Header";
-import Footer, { CompactFooter, useLegalAudience } from "./components/layout/Footer";
+import { CompactFooter, useLegalAudience } from "./components/layout/Footer";
 import ServicesFooter from "./components/layout/ServicesFooter";
 import ServicesHomePage from "./pages/ServicesHomePage";
 import HomePage from "./pages/HomePage";
@@ -129,7 +129,7 @@ function RoleAwareHomePage() {
   }
 
   if (role === "guest") {
-    return <><HomePage displayName={displayName} /><Footer /></>;
+    return <HomePage displayName={displayName} />;
   }
 
   return <><ServicesHomePage role={role === "manager" ? "manager" : "worker"} displayName={displayName} /><ServicesFooter audience={role === "manager" ? "manager" : "worker"} /></>;
